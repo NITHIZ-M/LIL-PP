@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sensory Steps</title>
+  <link rel="icon" type="image/png" href="/static/images/favicon.png">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <script src="/static/js/vision_ui.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to workspace</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="/static/images/sensory-steps-logo.png" alt="Sensory Steps logo">
+        <div>
+          <h1>Sensory Steps</h1>
+          <p class="subtitle">Unified camera, AI scene analysis, OCR, and voice feedback</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="health-strip" class="health-strip" aria-label="System capabilities">
+          <span class="pill" data-health="server">Server: …</span>
+          <span class="pill" data-health="mic">Mic: …</span>
+          <span class="pill" data-health="ai">AI: …</span>
+          <span class="pill" data-health="ocr">OCR: …</span>
+        </div>
+
+        <button id="logs-nav-btn" class="icon-btn" type="button" data-action="open-logs">
+          Activity Log (0)
+        </button>
+        <button id="guide-toggle" class="icon-btn" type="button" aria-expanded="false" aria-controls="guide-panel">
+          Demo &amp; Guide
+        </button>
+        <button id="audio-toggle" class="icon-btn" type="button" aria-pressed="true" title="Toggle spoken audio feedback">
+          Audio: On
+        </button>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Cycle theme (Light, Dark, High Contrast)">
+          Theme: Light
+        </button>
+      </div>
+    </header>
+
+    <section id="guide-panel" class="guide-panel" hidden aria-label="Project overview and demonstration guide">
+      <div class="guide-grid">
+        <article class="guide-card">
+          <h3>How It Works</h3>
+          <p>Capture a frame from your webcam, drop an image (max 5 MB), or launch a Quick Demo scene. FastAPI routes frames through a bounded worker pool to OpenCV (Navigation), Gemini Vision (Objects, Environment, Road Signs), or Tesseract (OCR).</p>
+        </article>
+        <article class="guide-card">
+          <h3>Unified Controls &amp; Activity Log</h3>
+          <p>One pipeline runs all 5 modes. Type or speak commands in the Voice &amp; Speech bar, and open <strong>Activity Log</strong> anytime to inspect, filter, replay, or export past results without cluttering the workspace.</p>
+        </article>
+        <article class="guide-card">
+          <h3>Keyboard Shortcuts</h3>
+          <ul class="shortcut-list">
+            <li><kbd>1</kbd>–<kbd>5</kbd> Switch mode</li>
+            <li><kbd>Space</kbd> Analyze current frame</li>
+            <li><kbd>A</kbd> Toggle Auto-Scan (3s)</li>
+            <li><kbd>L</kbd> Open Activity Log / <kbd>Esc</kbd> Back</li>
+            <li><kbd>T</kbd> Cycle Light / Dark / High Contrast</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <main id="workspace" class="workspace">
+      <section class="stage-panel card" aria-label="Visual input and live overlay">
+        <div class="panel-head">
+          <div class="hud-badges">
+            <span id="source-badge" class="badge">Source: Initializing</span>
+            <span id="mode-badge" class="badge badge-accent">Mode: Navigation</span>
+          </div>
+          <span id="live-status" class="status-pill info" role="status" aria-live="polite">Ready</span>
+        </div>
+
+        <div id="viewport" class="viewport" tabindex="0" aria-label="Camera and image preview. Drop an image file here to analyze.">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="preview-canvas" hidden></canvas>
+          <canvas id="overlay-canvas"></canvas>
+          <div id="viewport-empty" class="viewport-empty" hidden>
+            <p>Webcam unavailable or paused.</p>
+            <p class="muted">Upload an image, drop one here, or launch a Quick Demo below.</p>
+          </div>
+        </div>
+
+        <canvas id="capture-canvas" hidden></canvas>
+        <input id="file-input" type="file" accept="image/*" hidden>
+
+        <div class="action-bar">
+          <button id="analyze-btn" class="btn btn-primary" type="button" data-action="analyze">
+            Analyze Frame
+          </button>
+          <button id="autoscan-btn" class="btn" type="button" data-action="toggle-autoscan" aria-pressed="false">
+            Auto-Scan: Off
+          </button>
+          <button id="webcam-btn" class="btn" type="button" data-action="use-webcam">
+            Webcam
+          </button>
+          <button id="upload-btn" class="btn" type="button" data-action="upload">
+            Upload Image
+          </button>
+        </div>
+
+        <div class="demo-bar" aria-label="One-click interactive demo scenes">
+          <span class="demo-label">Quick Demo:</span>
+          <button class="chip-btn" type="button" data-demo="navigation">Obstacle Ahead</button>
+          <button class="chip-btn" type="button" data-demo="road_sign">Stop Sign</button>
+          <button class="chip-btn" type="button" data-demo="object">Desk Objects</button>
+          <button class="chip-btn" type="button" data-demo="environment">Street Scene</button>
+          <button class="chip-btn" type="button" data-demo="ocr">OCR Sign Text</button>
+        </div>
+      </section>
+
+      <aside class="control-panel">
+        <section class="card" aria-labelledby="mode-heading">
+          <div class="panel-head">
+            <h2 id="mode-heading">Assistance Mode</h2>
+            <span id="mode-hint" class="muted">OpenCV distance &amp; zone detection</span>
+          </div>
+          <div class="mode-grid" role="group" aria-label="Select vision mode">
+            <button class="mode-btn active" type="button" data-mode="navigation" data-hint="OpenCV distance & zone obstacle alerts">
+              <span class="mode-key">1</span>
+              <strong>Navigation</strong>
+              <small>Obstacles &amp; distance</small>
+            </button>
+            <button class="mode-btn" type="button" data-mode="object" data-hint="Gemini AI key object identification">
+              <span class="mode-key">2</span>
+              <strong>Objects</strong>
+              <small>Identify items</small>
+            </button>
+            <button class="mode-btn" type="button" data-mode="environment" data-hint="Gemini AI concise scene description">
+              <span class="mode-key">3</span>
+              <strong>Environment</strong>
+              <small>Scene summary</small>
+            </button>
+            <button class="mode-btn" type="button" data-mode="road_sign" data-hint="Gemini AI traffic & road sign reader">
+              <span class="mode-key">4</span>
+              <strong>Road Signs</strong>
+              <small>Signs &amp; meaning</small>
+            </button>
+            <button class="mode-btn" type="button" data-mode="ocr" data-hint="Tesseract text extraction & speech">
+              <span class="mode-key">5</span>
+              <strong>OCR Text</strong>
+              <small>Read printed text</small>
+            </button>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="assistant-heading">
+          <div class="panel-head">
+            <h2 id="assistant-heading">Voice &amp; Speech Bar</h2>
+            <span class="muted">Speak or type a command / text</span>
+          </div>
+          <form id="assistant-form" class="assistant-form" novalidate>
+            <input
+              id="assistant-input"
+              type="text"
+              maxlength="1000"
+              placeholder="Type a mode ('ocr', 'navigation') or text to speak…"
+              aria-label="Voice command or text to speak"
+              autocomplete="off"
+            >
+            <button id="voice-btn" class="btn" type="button" data-action="voice" title="Listen for voice command">
+              Voice
+            </button>
+            <button class="btn btn-primary" type="submit">
+              Go
+            </button>
+          </form>
+        </section>
+
+        <section class="card result-card" aria-labelledby="result-heading">
+          <div class="panel-head">
+            <h2 id="result-heading">Output &amp; Detections</h2>
+            <div class="inline-actions">
+              <button id="replay-btn" class="chip-btn" type="button" data-action="replay" disabled>Replay</button>
+              <button id="copy-btn" class="chip-btn" type="button" data-action="copy" disabled>Copy</button>
+              <button id="open-logs-inline" class="chip-btn" type="button" data-action="open-logs">View Log</button>
+            </div>
+          </div>
+          <div id="result-box" class="result-box" aria-live="polite">
+            Select a mode or click a Quick Demo scene to see live results.
+          </div>
+          <div id="detections-list" class="detections-list" hidden></div>
+          <audio id="audio-player" class="audio-player" controls hidden></audio>
+        </section>
+      </aside>
+    </main>
+
+    <section id="log-page" class="log-page card" hidden aria-labelledby="log-page-heading">
+      <div class="log-header">
+        <div class="log-title-group">
+          <button id="back-workspace-btn" class="btn" type="button" data-action="open-workspace">
+            ← Back to Workspace
+          </button>
+          <div>
+            <h2 id="log-page-heading">Activity Log</h2>
+            <p id="log-summary" class="muted">0 recorded analyses</p>
+          </div>
+        </div>
+
+        <div class="log-toolbar">
+          <input
+            id="log-search"
+            class="log-input"
+            type="search"
+            placeholder="Search results…"
+            aria-label="Search activity logs"
+          >
+          <select id="log-mode-filter" class="log-select" aria-label="Filter logs by mode">
+            <option value="all">All Modes</option>
+            <option value="navigation">Navigation</option>
+            <option value="object">Objects</option>
+            <option value="environment">Environment</option>
+            <option value="road_sign">Road Signs</option>
+            <option value="ocr">OCR Text</option>
+          </select>
+          <button id="export-logs-btn" class="btn" type="button" data-action="export-logs">
+            Export JSON
+          </button>
+          <button id="clear-logs-btn" class="btn btn-danger" type="button" data-action="clear-logs">
+            Clear All
+          </button>
+        </div>
+      </div>
+
+      <ul id="log-list" class="log-list">
+        <li class="log-empty muted">No activity recorded yet. Run an analysis in the workspace to populate this log.</li>
+      </ul>
+    </section>
+  </div>
+</body>
+</html>
