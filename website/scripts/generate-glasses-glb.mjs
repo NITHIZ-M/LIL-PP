@@ -355,7 +355,7 @@ function buildFrameChassis() {
     group.add(trim);
   }
 
-  // Protective 3D-printed PLA cradle sitting cleanly between temple arm (0.76) and Pi board (0.815)
+  // Protective 3D-printed PLA cradle on RIGHT temple sitting cleanly between temple arm (0.76) and Pi board (0.815)
   const podShape = makeRoundedRectShape(0.62, 0.22, 0.04);
   const podGeo = new THREE.ExtrudeGeometry(podShape, {
     depth: 0.032,
@@ -369,6 +369,54 @@ function buildFrameChassis() {
   cradleShell.name = 'pla_enclosure_shell';
   cradleShell.position.set(0.798, 0.115, -0.02);
   group.add(cradleShell);
+
+  // Symmetric Protective 3D-printed PLA cradle on LEFT temple housing Li-Po + TP4056 + 5V Boost + Touch PCB
+  const leftPodShape = makeRoundedRectShape(0.86, 0.21, 0.04);
+  const leftPodGeo = new THREE.ExtrudeGeometry(leftPodShape, {
+    depth: 0.032,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    bevelSize: 0.008,
+    bevelThickness: 0.008,
+  });
+  leftPodGeo.rotateY(Math.PI / 2);
+  const leftCradleShell = new THREE.Mesh(leftPodGeo, plaPodMat);
+  leftCradleShell.name = 'pla_enclosure_left';
+  leftCradleShell.position.set(-0.798, 0.115, -0.14);
+  group.add(leftCradleShell);
+
+  // Translucent smoked rear brow conduit channel — visually shows why the upper brow/bridge has bulk (conceals internal cross-frame power & GPIO loom)
+  const conduitCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.735, 0.185, 0.465),
+    new THREE.Vector3(-0.68, 0.235, 0.505),
+    new THREE.Vector3(-0.42, 0.282, 0.546),
+    new THREE.Vector3(-0.15, 0.238, 0.568),
+    new THREE.Vector3(0.0, 0.186, 0.572),
+    new THREE.Vector3(0.15, 0.238, 0.568),
+    new THREE.Vector3(0.42, 0.282, 0.546),
+    new THREE.Vector3(0.68, 0.235, 0.505),
+    new THREE.Vector3(0.735, 0.185, 0.465),
+  ]);
+  const conduitGeo = new THREE.TubeGeometry(conduitCurve, 64, 0.024, 14, false);
+  const conduitMesh = new THREE.Mesh(conduitGeo, plaPodMat);
+  conduitMesh.name = 'brow_wire_conduit';
+  group.add(conduitMesh);
+
+  // Inner temple wire channel sleeves along both left and right arms
+  for (const side of [-1, 1]) {
+    const templeChannelCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.742, 0.145, 0.455),
+      new THREE.Vector3(side * 0.752, 0.138, 0.22),
+      new THREE.Vector3(side * 0.755, 0.132, -0.05),
+      new THREE.Vector3(side * 0.755, 0.128, -0.32),
+    ]);
+    const templeChannel = new THREE.Mesh(
+      new THREE.TubeGeometry(templeChannelCurve, 28, 0.019, 10, false),
+      plaPodMat
+    );
+    templeChannel.name = side === -1 ? 'temple_conduit_left' : 'temple_conduit_right';
+    group.add(templeChannel);
+  }
 
   return group;
 }
@@ -838,7 +886,237 @@ function buildBatteryPowerModule() {
     new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 1.4 })
   );
   chgLed.position.set(-0.801, 0.155, -0.49);
-  group.add(ic1, ic2, chgLed);
+
+  // Compact 5V DC-DC Step-Up Boost Inductor & Output Pads (3.7V Li-Po -> Regulated 5V Rail for Pi Zero 2 W)
+  const boostInductor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.020, 0.042, 0.042),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.45 })
+  );
+  boostInductor.position.set(-0.801, 0.155, -0.385);
+
+  const goldPadMat = new THREE.MeshStandardMaterial({
+    name: 'mat_gold_pins',
+    color: 0xf59e0b,
+    roughness: 0.2,
+    metalness: 0.94,
+  });
+  const outPlusPad = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.022, 12), goldPadMat);
+  outPlusPad.rotation.z = Math.PI / 2;
+  outPlusPad.position.set(-0.778, 0.148, -0.365);
+  const outMinusPad = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.022, 12), goldPadMat);
+  outMinusPad.rotation.z = Math.PI / 2;
+  outMinusPad.position.set(-0.778, 0.118, -0.365);
+
+  group.add(ic1, ic2, chgLed, boostInductor, outPlusPad, outMinusPad);
+
+  return group;
+}
+
+/**
+ * Complete Internal Frame Wiring Loom (Red +5V Power, Black GND, Violet Touch GPIO, Cyan Mic Line)
+ * routed cleanly inside the left temple channel -> left hinge -> upper brow bridge conduit ->
+ * right hinge -> right temple channel -> Raspberry Pi Zero 2 W 40-pin GPIO header plug.
+ */
+function buildInternalWiringHarness() {
+  const group = new THREE.Group();
+  group.name = 'internal_wiring_harness';
+
+  const makeWireMat = (name, color, emissive = 0x000000) =>
+    new THREE.MeshStandardMaterial({
+      name,
+      color,
+      emissive,
+      emissiveIntensity: emissive ? 0.18 : 0,
+      roughness: 0.36,
+      metalness: 0.12,
+    });
+
+  const redWireMat = makeWireMat('mat_wire_power_5v', 0xef4444, 0x7f1d1d);
+  const gndWireMat = makeWireMat('mat_wire_gnd', 0x1e293b);
+  const touchWireMat = makeWireMat('mat_wire_touch_gpio', 0x8b5cf6, 0x4c1d95);
+  const micWireMat = makeWireMat('mat_wire_mic_data', 0x06b6d4, 0x164e63);
+
+  const housingMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.45,
+    metalness: 0.2,
+  });
+  const clipMat = new THREE.MeshStandardMaterial({
+    name: 'mat_brushed_titanium',
+    color: 0xcbd5e1,
+    roughness: 0.25,
+    metalness: 0.88,
+  });
+  const goldPinMat = new THREE.MeshStandardMaterial({
+    name: 'mat_gold_pins',
+    color: 0xf59e0b,
+    roughness: 0.2,
+    metalness: 0.94,
+  });
+
+  const addWire = (name, points, radius, mat, tubularSegments = 80) => {
+    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+    const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 10, false);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    group.add(mesh);
+  };
+
+  // Shared cross-frame brow & right-temple trunk helper (tiny parallel offsets so all 4 micro-leads stay cleanly bundled inside the conduit)
+  const makeCrossFramePath = (leftStartPts, dy, dz, rightEndPts) => [
+    ...leftStartPts,
+    [-0.752, 0.138 + dy, 0.26 + dz],
+    [-0.742, 0.155 + dy, 0.455 + dz * 0.5], // Left hinge flex loop
+    [-0.715, 0.205 + dy, 0.492 + dz * 0.4],
+    [-0.45, 0.282 + dy, 0.546 + dz * 0.4], // Left upper brow conduit
+    [-0.16, 0.242 + dy, 0.568 + dz * 0.4],
+    [0.0, 0.186 + dy, 0.572 + dz * 0.4], // Nose bridge internal channel
+    [0.16, 0.242 + dy, 0.568 + dz * 0.4],
+    [0.45, 0.282 + dy, 0.546 + dz * 0.4], // Right upper brow conduit
+    [0.715, 0.205 + dy, 0.492 + dz * 0.4],
+    [0.742, 0.155 + dy, 0.455 + dz * 0.5], // Right hinge flex loop
+    [0.755, 0.136 + dy, 0.24],
+    [0.758, 0.145 + dy, 0.04],
+    ...rightEndPts,
+  ];
+
+  // 1. +5V Regulated Power Bus (Red): TP4056/5V Boost OUT+ -> Left Temple -> Brow -> Pi GPIO Pin 2/4 (5V)
+  addWire(
+    'wire_5v_power_bus',
+    makeCrossFramePath(
+      [
+        [-0.778, 0.148, -0.365],
+        [-0.756, 0.148, -0.22],
+        [-0.754, 0.148, 0.02],
+      ],
+      0.007,
+      0.004,
+      [
+        [0.785, 0.208, -0.14],
+        [0.862, 0.218, -0.238],
+      ]
+    ),
+    0.0055,
+    redWireMat
+  );
+
+  // 2. Ground Return Bus (Charcoal/Black): TP4056 OUT- -> Left Temple -> Brow -> Pi GPIO Pin 6 (GND)
+  addWire(
+    'wire_gnd_bus',
+    makeCrossFramePath(
+      [
+        [-0.778, 0.118, -0.365],
+        [-0.756, 0.120, -0.22],
+        [-0.754, 0.122, 0.02],
+      ],
+      -0.007,
+      -0.004,
+      [
+        [0.785, 0.198, -0.13],
+        [0.862, 0.218, -0.215],
+      ]
+    ),
+    0.0055,
+    gndWireMat
+  );
+
+  // 3. Touch Sensor Power Tap (3.3V/VCC Red branch from left harness into TTP223 VCC pin)
+  addWire(
+    'wire_touch_vcc_tap',
+    [
+      [-0.754, 0.145, 0.06],
+      [-0.772, 0.146, 0.11],
+      [-0.798, 0.150, 0.145],
+    ],
+    0.0038,
+    redWireMat,
+    18
+  );
+
+  // 4. Touch Sensor Ground Tap (GND Black branch into TTP223 GND pin)
+  addWire(
+    'wire_touch_gnd_tap',
+    [
+      [-0.754, 0.115, 0.06],
+      [-0.772, 0.108, 0.11],
+      [-0.798, 0.100, 0.145],
+    ],
+    0.0038,
+    gndWireMat,
+    18
+  );
+
+  // 5. Capacitive Touch GPIO Signal Wire (Violet): TTP223 I/O -> Brow Conduit -> Pi GPIO17 (Pin 11)
+  addWire(
+    'wire_touch_gpio_bus',
+    makeCrossFramePath(
+      [
+        [-0.798, 0.125, 0.145],
+        [-0.768, 0.128, 0.20],
+      ],
+      0.002,
+      -0.007,
+      [
+        [0.785, 0.205, -0.10],
+        [0.862, 0.218, -0.165],
+      ]
+    ),
+    0.0042,
+    touchWireMat
+  );
+
+  // 6. MEMS Mic Audio/Data Line (Cyan): Mic Rear Terminal -> Brow Conduit -> Pi GPIO/Audio Pin
+  addWire(
+    'wire_mic_signal_bus',
+    makeCrossFramePath(
+      [
+        [-0.770, 0.068, 0.340],
+        [-0.758, 0.098, 0.315],
+      ],
+      -0.002,
+      0.007,
+      [
+        [0.785, 0.205, -0.07],
+        [0.862, 0.218, -0.120],
+      ]
+    ),
+    0.0042,
+    micWireMat
+  );
+
+  // Left Power Output JST-PH 2-Pin Plug at TP4056 / 5V Boost
+  const leftPowerPlug = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.048, 0.028), housingMat);
+  leftPowerPlug.position.set(-0.778, 0.133, -0.365);
+  group.add(leftPowerPlug);
+
+  // Left Touch/Mic 3-Pin Header Socket at TTP223
+  const leftTouchPlug = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.068, 0.022), housingMat);
+  leftTouchPlug.position.set(-0.798, 0.125, 0.145);
+  group.add(leftTouchPlug);
+
+  // Right 6-Pin GPIO Bus Connector Seated Directly on Pi Zero 2 W 40-Pin Header
+  const piGpioPlug = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.032, 0.155), housingMat);
+  piGpioPlug.position.set(0.864, 0.222, -0.18);
+  group.add(piGpioPlug);
+
+  for (let i = 0; i < 6; i++) {
+    const contact = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.009), goldPinMat);
+    contact.position.set(0.864, 0.238, -0.24 + i * 0.024);
+    group.add(contact);
+  }
+
+  // Miniature Titanium Cable Retention Clips along the Brow Conduit & Hinges
+  const clipPositions = [
+    [-0.45, 0.282, 0.546],
+    [0.0, 0.186, 0.572],
+    [0.45, 0.282, 0.546],
+  ];
+  clipPositions.forEach(([cx, cy, cz]) => {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.003, 8, 16), clipMat);
+    collar.position.set(cx, cy, cz);
+    collar.rotation.y = Math.PI / 2;
+    group.add(collar);
+  });
 
   return group;
 }
@@ -960,6 +1238,7 @@ async function generate() {
   root.add(buildRaspberryPi());
   root.add(buildTouchMicModule());
   root.add(buildBatteryPowerModule());
+  root.add(buildInternalWiringHarness());
   root.add(buildAudioEarbuds());
 
   const box = new THREE.Box3().setFromObject(root);

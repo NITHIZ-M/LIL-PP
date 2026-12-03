@@ -147,14 +147,25 @@
   background-size: 52px 52px;
 }
 
-@keyframes cardGlideIn {
+@keyframes cardGlideFromBottom {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 14px, 0) scale(0.99);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cardGlideFromTop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -170,11 +181,19 @@
 }
 
 .animate-card-in {
-  animation: cardGlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cardGlideFromBottom 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-card-down {
+  animation: cardGlideFromBottom 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-card-up {
+  animation: cardGlideFromTop 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-drawer-in {
-  animation: drawerSlideIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: drawerSlideIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .no-scrollbar {
@@ -187,15 +206,33 @@
 
 .reveal-block {
   opacity: 0;
-  transform: translate3d(0, 18px, 0);
+  transform: translate3d(0, 24px, 0);
+  will-change: transform, opacity;
   transition:
-    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.72s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .reveal-block.is-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-card-in,
+  .animate-card-down,
+  .animate-card-up,
+  .animate-drawer-in {
+    animation: none;
+  }
+  .reveal-block {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 ::-webkit-scrollbar {

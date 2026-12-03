@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Aperture,
+  BatteryCharging,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -16,12 +17,21 @@ import {
   Unlock,
   Zap,
 } from 'lucide-react';
-import { GlassesCanvas, type ActivePipelineMode } from './GlassesCanvas';
+import type { ActivePipelineMode } from './GlassesCanvas';
 import { ComponentIcon } from './ComponentIcon';
 import { SensoryLogo } from './SensoryLogo';
 import { HARDWARE_COMPONENTS, PROJECT_META } from '../data/projectData';
+import {
+  createSmoothScrollController,
+  type ScrollMotionState,
+  type SmoothScrollController,
+} from '../utils/smoothScroll';
 
-const TOTAL_CHAPTERS = 9;
+const GlassesCanvas = lazy(() =>
+  import('./GlassesCanvas').then((m) => ({ default: m.GlassesCanvas }))
+);
+
+const TOTAL_CHAPTERS = HARDWARE_COMPONENTS.length + 2;
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -42,6 +52,12 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const explodeRef = useRef<number>(0);
+  const scrollMotionRef = useRef<ScrollMotionState>({
+    progress: 0,
+    direction: 1,
+  });
+  const smoothScrollRef = useRef<SmoothScrollController | null>(null);
+  const pausedRef = useRef<boolean>(paused);
   const percentTextRef = useRef<HTMLSpanElement | null>(null);
   const sliderRef = useRef<HTMLInputElement | null>(null);
   const dirBadgeRef = useRef<HTMLSpanElement | null>(null);
@@ -49,10 +65,15 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
   const prevProgressRef = useRef<number>(0);
 
   const [chapter, setChapter] = useState<number>(0);
+  const [scrollDir, setScrollDir] = useState<'down' | 'up'>('down');
   const [manualExplode, setManualExplode] = useState<number | null>(null);
   const [freeOrbit, setFreeOrbit] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const [pipelineMode, setPipelineMode] = useState<ActivePipelineMode>('idle');
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   const manualRef = useRef<number | null>(null);
   useEffect(() => {
@@ -84,7 +105,11 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       targetRatio = 0.13 + ((compIdx + 0.5) / HARDWARE_COMPONENTS.length) * (0.88 - 0.13);
     }
     const top = el.offsetTop + targetRatio * scrollable;
-    window.scrollTo({ top, behavior: 'smooth' });
+    if (smoothScrollRef.current) {
+      smoothScrollRef.current.scrollTo(top);
+    } else {
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
   };
 
   useEffect(() => {
@@ -98,16 +123,23 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
   }, [jumpRequest]);
 
   useEffect(() => {
-    let ticking = false;
     let lastChapter = -1;
+    let pendingChapter = -1;
+    let chapterTimer = 0;
+    let lastDir: 'down' | 'up' = 'down';
+    let lastPct = -1;
+    let cachedTop = 0;
+    let cachedScrollable = 1;
 
-    const updateOnScroll = () => {
-      ticking = false;
+    const measureTrack = () => {
       const el = trackRef.current;
       if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
-      const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
+      cachedTop = el.offsetTop;
+      cachedScrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+    };
+
+    const syncAtScrollY = (scrollY: number) => {
+      const progress = Math.max(0, Math.min(1, (scrollY - cachedTop) / cachedScrollable));
 
       if (progressBarRef.current) {
         progressBarRef.current.style.transform = `scaleX(${progress})`;
@@ -115,16 +147,28 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
 
       const delta = progress - prevProgressRef.current;
       prevProgressRef.current = progress;
-      if (dirBadgeRef.current && Math.abs(delta) > 0.0005) {
-        dirBadgeRef.current.textContent = delta >= 0 ? '↓ DISASSEMBLING' : '↑ REASSEMBLING';
+
+      if (Math.abs(delta) > 0.00015) {
+        const nextDir: 'down' | 'up' = delta >= 0 ? 'down' : 'up';
+        scrollMotionRef.current.direction = delta >= 0 ? 1 : -1;
+        if (nextDir !== lastDir) {
+          lastDir = nextDir;
+          if (dirBadgeRef.current) {
+            dirBadgeRef.current.textContent = delta >= 0 ? '↓ DISASSEMBLING' : '↑ REASSEMBLING';
+          }
+          setScrollDir(nextDir);
+        }
       }
 
+      scrollMotionRef.current.progress = progress;
+
+      // Smoothly ramp explode between 0.04 and 0.17 for organic disassembly
       let autoExplode = 0;
-      if (progress <= 0.06) {
+      if (progress <= 0.04) {
         autoExplode = 0;
-      } else if (progress < 0.16) {
-        const t = (progress - 0.06) / 0.1;
-        autoExplode = t * t * (3 - 2 * t);
+      } else if (progress < 0.17) {
+        const t = (progress - 0.04) / 0.13;
+        autoExplode = t * t * t * (t * (t * 6 - 15) + 10);
       } else {
         autoExplode = 1;
       }
@@ -132,11 +176,14 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       if (manualRef.current === null) {
         explodeRef.current = autoExplode;
         const pct = Math.round(autoExplode * 100);
-        if (percentTextRef.current) {
-          percentTextRef.current.textContent = `${pct}%`;
-        }
-        if (sliderRef.current) {
-          sliderRef.current.value = String(pct);
+        if (pct !== lastPct) {
+          lastPct = pct;
+          if (percentTextRef.current) {
+            percentTextRef.current.textContent = `${pct}%`;
+          }
+          if (sliderRef.current) {
+            sliderRef.current.value = String(pct);
+          }
         }
       }
 
@@ -155,24 +202,51 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       }
 
       if (nextChapter !== lastChapter) {
-        lastChapter = nextChapter;
-        setChapter(nextChapter);
+        if (Math.abs(delta) >= 0.015) {
+          // Defer intermediate React card mounts during very fast scroll flicks
+          pendingChapter = nextChapter;
+          if (!chapterTimer) {
+            chapterTimer = window.setTimeout(() => {
+              chapterTimer = 0;
+              if (pendingChapter !== lastChapter) {
+                lastChapter = pendingChapter;
+                setChapter(pendingChapter);
+              }
+            }, 60);
+          }
+        } else {
+          if (chapterTimer) {
+            window.clearTimeout(chapterTimer);
+            chapterTimer = 0;
+          }
+          lastChapter = nextChapter;
+          setChapter(nextChapter);
+        }
       }
     };
 
-    const onScroll = () => {
-      if (!ticking) {
-        ticking = true;
-        requestAnimationFrame(updateOnScroll);
-      }
-    };
+    measureTrack();
+    syncAtScrollY(window.scrollY);
 
-    updateOnScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
+    const controller = createSmoothScrollController({
+      isPaused: () => pausedRef.current,
+      shouldBypassTarget: (target) =>
+        target instanceof HTMLElement && Boolean(target.closest('[data-orbit-zoom="true"]')),
+      onScrollTick: syncAtScrollY,
+    });
+    smoothScrollRef.current = controller;
+
+    const ro = new ResizeObserver(() => {
+      measureTrack();
+      syncAtScrollY(window.scrollY);
+    });
+    if (trackRef.current) ro.observe(trackRef.current);
+
     return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      if (chapterTimer) window.clearTimeout(chapterTimer);
+      ro.disconnect();
+      controller.destroy();
+      smoothScrollRef.current = null;
     };
   }, []);
 
@@ -195,7 +269,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       id="showcase"
       ref={trackRef}
       className="relative w-full bg-[var(--bg-stage)]"
-      style={{ height: `${TOTAL_CHAPTERS * 95}vh` }}
+      style={{ height: `${Math.min(580, TOTAL_CHAPTERS * 58)}vh` }}
     >
       <div className="sticky top-0 flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-stage)]">
         {/* Commercial Navigation Header Bar */}
@@ -298,7 +372,10 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
           {/* LEFT DEDICATED PRODUCT PANEL */}
           <div className="no-scrollbar flex min-h-0 flex-col justify-center overflow-y-auto rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7 lg:col-span-5">
             {isHero && (
-              <div key="hero" className="animate-card-in space-y-4">
+              <div
+                key="hero"
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-4`}
+              >
                 <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-3.5 py-1 font-mono text-[11px] font-semibold text-[var(--brand-blue-text)]">
                   <Sparkles className="h-3.5 w-3.5" />
                   OFFLINE WEARABLE AI · ₹{PROJECT_META.totalCostRs.toLocaleString('en-IN')} BOM
@@ -340,6 +417,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                     { id: 'pi', label: 'Pi Zero 2 W' },
                     { id: 'touch_mic', label: 'Touch & Mic' },
                     { id: 'battery', label: 'Battery' },
+                    { id: 'wiring', label: 'Wire Loom' },
                     { id: 'earbuds', label: 'Wireless Buds' },
                   ].map((chip, idx) => (
                     <button
@@ -380,7 +458,10 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             )}
 
             {activeSpec && (
-              <div key={activeSpec.id} className="animate-card-in space-y-3">
+              <div
+                key={activeSpec.id}
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-3`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span
@@ -395,7 +476,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                       {activeSpec.layer}
                     </span>
                     <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
-                      {activeSpec.stepNumber} / 07
+                      {activeSpec.stepNumber} / {String(HARDWARE_COMPONENTS.length).padStart(2, '0')}
                     </span>
                   </div>
                   {activeSpec.costRs > 0 && (
@@ -465,16 +546,20 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             )}
 
             {isOverview && (
-              <div key="overview" className="animate-card-in space-y-4">
+              <div
+                key="overview"
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-4`}
+              >
                 <div className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--brand-blue-text)]">
-                  Complete Architecture · 7 Modules
+                  Complete Architecture · {HARDWARE_COMPONENTS.length} Modules
                 </div>
                 <h2 className="font-display text-2xl font-bold text-[var(--text-main)] sm:text-3xl">
-                  Open, Modular & Wireless
+                  Open, Modular & Internally Wired
                 </h2>
                 <p className="font-sans text-sm leading-relaxed text-[var(--text-muted)]">
-                  Eye-level camera in front, Pi Zero 2 W on the right temple, touch + Li-Po power on
-                  the left, and true wireless earbuds for clear spoken cues.
+                  Eye-level camera in front, Pi Zero 2 W on the right temple, Li-Po 5V power +
+                  touch/mic on the left connected through an internal brow-bridge wire loom, and
+                  Bluetooth earbuds for clear spoken cues.
                 </p>
                 <div className="flex flex-wrap gap-3 pt-1">
                   <button
@@ -503,15 +588,27 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
               <span>360° Interactive Studio · Drag to Spin</span>
             </div>
 
-            <GlassesCanvas
-              explodeRef={explodeRef}
-              activeIndex={activeIndex}
-              freeOrbit={freeOrbit}
-              resetNonce={resetNonce}
-              pipelineMode={pipelineMode}
-              paused={paused}
-              onSelectComponent={(idx) => scrollToChapter(idx + 1)}
-            />
+            <Suspense
+              fallback={
+                <div className="pointer-events-none flex h-full w-full items-center justify-center">
+                  <div className="flex items-center gap-3 rounded-full border border-[var(--border-accent)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-main)] shadow-lg">
+                    <span className="h-2.5 w-2.5 animate-ping rounded-full bg-[var(--brand-blue)]" />
+                    Initializing 3D Studio...
+                  </div>
+                </div>
+              }
+            >
+              <GlassesCanvas
+                explodeRef={explodeRef}
+                scrollMotionRef={scrollMotionRef}
+                activeIndex={activeIndex}
+                freeOrbit={freeOrbit}
+                resetNonce={resetNonce}
+                pipelineMode={pipelineMode}
+                paused={paused}
+                onSelectComponent={(idx) => scrollToChapter(idx + 1)}
+              />
+            </Suspense>
           </div>
         </div>
 
@@ -572,6 +669,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
               </span>
               {(
                 [
+                  { id: 'power', label: 'Power', icon: <BatteryCharging className="h-3 w-3" /> },
                   { id: 'ocr', label: 'OCR', icon: <Aperture className="h-3 w-3" /> },
                   { id: 'detect', label: 'Detect', icon: <Zap className="h-3 w-3" /> },
                   { id: 'translate', label: 'Touch/Mic', icon: <Hand className="h-3 w-3" /> },

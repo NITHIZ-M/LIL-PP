@@ -6,10 +6,12 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    rollupOptions: {
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) return 'three-vendor';
+          if (id.includes('node_modules/three/examples')) return 'three-extras';
+          if (id.includes('node_modules/three')) return 'three-core';
           if (id.includes('node_modules/lucide-react')) return 'icons-vendor';
           if (id.includes('node_modules/react')) return 'react-vendor';
         },

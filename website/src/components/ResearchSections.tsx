@@ -48,12 +48,13 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             entry.target.classList.add('is-visible');
-          } else {
+          } else if (entry.boundingClientRect.top > window.innerHeight * 0.92) {
+            // Only re-arm reveal when scrolled back well above the element
             entry.target.classList.remove('is-visible');
           }
         });
       },
-      { threshold: 0.08, rootMargin: '0px 0px -40px 0px' }
+      { threshold: 0.06, rootMargin: '0px 0px -32px 0px' }
     );
     blocks.forEach((b) => io.observe(b));
     return () => io.disconnect();

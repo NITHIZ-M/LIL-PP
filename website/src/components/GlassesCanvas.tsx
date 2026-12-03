@@ -4,12 +4,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { HARDWARE_COMPONENTS } from '../data/projectData';
+import type { ScrollMotionState } from '../utils/smoothScroll';
 
-export type ActivePipelineMode = 'idle' | 'ocr' | 'detect' | 'translate';
+export type ActivePipelineMode = 'idle' | 'power' | 'ocr' | 'detect' | 'translate';
 
 interface GlassesCanvasProps {
   /** Continuous ref (0..1) read inside RAF without React re-renders */
   explodeRef: React.MutableRefObject<number>;
+  /** Continuous scroll progress, velocity, and chapter float read inside RAF */
+  scrollMotionRef: React.MutableRefObject<ScrollMotionState>;
   /** Index of spotlighted component (-1 = hero assembled / overview) */
   activeIndex: number;
   /** Allow scroll-auto camera vs locked manual 360° orbit */
@@ -222,14 +225,20 @@ function buildRealisticTextureSet() {
   };
 }
 
-function shortestAngleLerp(current: number, target: number, alpha: number): number {
+function smootherstep(x: number): number {
+  const t = THREE.MathUtils.clamp(x, 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function unwrapAngleNear(current: number, target: number): number {
   let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
-  return current + diff * alpha;
+  return current + diff;
 }
 
 export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
   explodeRef,
+  scrollMotionRef,
   activeIndex,
   freeOrbit,
   resetNonce,
@@ -253,6 +262,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
   const lastExplodeBucketRef = useRef<boolean>(false);
 
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [reloadNonce, setReloadNonce] = useState(0);
   const hoveredRef = useRef<number>(-1);
   const onSelectRef = useRef(onSelectComponent);
 
@@ -402,112 +412,198 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       group: THREE.Object3D;
       basePos: THREE.Vector3;
       baseRot: THREE.Euler;
+      baseCenter: THREE.Vector3;
       meshes: THREE.Mesh[];
       originalEmissive: Map<THREE.Mesh, { color: THREE.Color; intensity: number }>;
       explosionLine: THREE.Line;
+      lineOpacity: number;
+      pinOpacity: number;
+      pinScale: number;
+      highlightStrength: number;
+      focusLift: number;
+      lastLineP: number;
+      accentColor: THREE.Color;
     }
 
     const parts: PartRecord[] = [];
     let cachedMeshes: THREE.Mesh[] = [];
     const textures = buildRealisticTextureSet();
 
+    // Animated power/signal pulse orbs traveling along the internal cross-frame wire path
+    const powerPulseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.778, 0.148, -0.365),
+      new THREE.Vector3(-0.756, 0.148, -0.22),
+      new THREE.Vector3(-0.754, 0.148, 0.02),
+      new THREE.Vector3(-0.752, 0.145, 0.26),
+      new THREE.Vector3(-0.742, 0.162, 0.455),
+      new THREE.Vector3(-0.715, 0.212, 0.494),
+      new THREE.Vector3(-0.45, 0.289, 0.548),
+      new THREE.Vector3(-0.16, 0.249, 0.570),
+      new THREE.Vector3(0.0, 0.193, 0.574),
+      new THREE.Vector3(0.16, 0.249, 0.570),
+      new THREE.Vector3(0.45, 0.289, 0.548),
+      new THREE.Vector3(0.715, 0.212, 0.494),
+      new THREE.Vector3(0.742, 0.162, 0.455),
+      new THREE.Vector3(0.755, 0.143, 0.24),
+      new THREE.Vector3(0.758, 0.152, 0.04),
+      new THREE.Vector3(0.785, 0.208, -0.14),
+      new THREE.Vector3(0.862, 0.218, -0.238),
+    ]);
+    const pulseOrbGeo = new THREE.SphereGeometry(0.014, 12, 10);
+    const pulseOrbMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0,
+    });
+    const pulseOrbs = [0, 1, 2].map(() => {
+      const m = new THREE.Mesh(pulseOrbGeo, pulseOrbMat);
+      m.visible = false;
+      return m;
+    });
+
+    let disposed = false;
+    let contextLost = false;
+    let retryCount = 0;
+    let retryTimer = 0;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const loader = new GLTFLoader();
-    loader.load(
-      '/models/sensory-steps-glasses.glb?v=5',
-      (gltf) => {
-        const loadedRoot = gltf.scene;
-        modelHolder.add(loadedRoot);
+    const loadModel = () => {
+      if (disposed) return;
+      loader.load(
+        '/models/sensory-steps-glasses.glb?v=6',
+        (gltf) => {
+          if (disposed) return;
+          const loadedRoot = gltf.scene;
+          modelHolder.add(loadedRoot);
 
-        HARDWARE_COMPONENTS.forEach((spec, idx) => {
-          const obj = loadedRoot.getObjectByName(spec.nodeName);
-          if (!obj) return;
+          HARDWARE_COMPONENTS.forEach((spec, idx) => {
+            const obj = loadedRoot.getObjectByName(spec.nodeName);
+            if (!obj) return;
 
-          const meshes: THREE.Mesh[] = [];
-          const originalEmissive = new Map<
-            THREE.Mesh,
-            { color: THREE.Color; intensity: number }
-          >();
+            const meshes: THREE.Mesh[] = [];
+            const originalEmissive = new Map<
+              THREE.Mesh,
+              { color: THREE.Color; intensity: number }
+            >();
 
-          obj.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) {
-              const mesh = child as THREE.Mesh;
-              mesh.userData.componentIndex = idx;
-              if (mesh.material && !Array.isArray(mesh.material)) {
-                mesh.material = mesh.material.clone();
-                const std = mesh.material as THREE.MeshStandardMaterial;
-                const matName = std.name || '';
+            obj.traverse((child) => {
+              if ((child as THREE.Mesh).isMesh) {
+                const mesh = child as THREE.Mesh;
+                mesh.userData.componentIndex = idx;
+                if (mesh.material && !Array.isArray(mesh.material)) {
+                  mesh.material = mesh.material.clone();
+                  const std = mesh.material as THREE.MeshStandardMaterial;
+                  const matName = std.name || '';
 
-                if (matName === 'mat_acetate_frame') {
-                  std.roughnessMap = textures.acetateRough;
-                } else if (matName === 'mat_brushed_titanium' || matName === 'mat_brushed_steel') {
-                  std.roughnessMap = textures.brushedRough;
-                } else if (matName === 'mat_pi_pcb') {
-                  std.map = textures.piPcb;
-                } else if (matName === 'mat_pi_soc') {
-                  std.map = textures.piSoc;
-                } else if (matName === 'mat_cam_pcb') {
-                  std.map = textures.camPcb;
-                } else if (matName === 'mat_kapton_ribbon') {
-                  std.map = textures.kapton;
-                } else if (matName === 'mat_ttp223_pcb') {
-                  std.map = textures.ttpPcb;
-                } else if (matName === 'mat_lipo_pouch') {
-                  std.map = textures.lipoLabel;
-                } else if (matName === 'mat_tp4056_pcb') {
-                  std.map = textures.tp4056;
-                } else if (matName === 'mat_mic_grille') {
-                  std.map = textures.micGrille;
-                } else if (matName === 'mat_polarized_lens' || matName === 'mat_cam_sapphire_glass') {
-                  const phys = std as THREE.MeshPhysicalMaterial;
-                  phys.iridescence = 0.42;
-                  phys.iridescenceIOR = 1.33;
+                  if (matName === 'mat_acetate_frame') {
+                    std.roughnessMap = textures.acetateRough;
+                  } else if (matName === 'mat_brushed_titanium' || matName === 'mat_brushed_steel') {
+                    std.roughnessMap = textures.brushedRough;
+                  } else if (matName === 'mat_pi_pcb') {
+                    std.map = textures.piPcb;
+                  } else if (matName === 'mat_pi_soc') {
+                    std.map = textures.piSoc;
+                  } else if (matName === 'mat_cam_pcb') {
+                    std.map = textures.camPcb;
+                  } else if (matName === 'mat_kapton_ribbon') {
+                    std.map = textures.kapton;
+                  } else if (matName === 'mat_ttp223_pcb') {
+                    std.map = textures.ttpPcb;
+                  } else if (matName === 'mat_lipo_pouch') {
+                    std.map = textures.lipoLabel;
+                  } else if (matName === 'mat_tp4056_pcb') {
+                    std.map = textures.tp4056;
+                  } else if (matName === 'mat_mic_grille') {
+                    std.map = textures.micGrille;
+                  } else if (matName === 'mat_polarized_lens' || matName === 'mat_cam_sapphire_glass') {
+                    const phys = std as THREE.MeshPhysicalMaterial;
+                    phys.iridescence = 0.42;
+                    phys.iridescenceIOR = 1.33;
+                  }
+                  std.needsUpdate = true;
+
+                  originalEmissive.set(mesh, {
+                    color: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+                    intensity: std.emissiveIntensity ?? 0,
+                  });
                 }
-                std.needsUpdate = true;
-
-                originalEmissive.set(mesh, {
-                  color: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
-                  intensity: std.emissiveIntensity ?? 0,
-                });
+                meshes.push(mesh);
               }
-              meshes.push(mesh);
+            });
+
+            // Attach animated power/signal tracer orbs AFTER traverse so they aren't treated as standard emissive part meshes
+            if (spec.id === 'wiring') {
+              pulseOrbs.forEach((orb) => obj.add(orb));
             }
+
+            const anchor = new THREE.Vector3(...spec.calloutAnchor);
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([
+              anchor.clone(),
+              anchor.clone(),
+            ]);
+            const lineMat = new THREE.LineDashedMaterial({
+              color: new THREE.Color(spec.accentColor),
+              dashSize: 0.04,
+              gapSize: 0.025,
+              transparent: true,
+              opacity: 0,
+            });
+            const explosionLine = new THREE.Line(lineGeo, lineMat);
+            modelHolder.add(explosionLine);
+
+            const baseCenter = new THREE.Vector3();
+            if (spec.id === 'frame') {
+              baseCenter.set(0.0, 0.04, 0.12);
+            } else {
+              new THREE.Box3().setFromObject(obj).getCenter(baseCenter);
+            }
+
+            parts.push({
+              specIndex: idx,
+              group: obj,
+              basePos: obj.position.clone(),
+              baseRot: obj.rotation.clone(),
+              baseCenter,
+              meshes,
+              originalEmissive,
+              explosionLine,
+              lineOpacity: 0,
+              pinOpacity: 0,
+              pinScale: 0.86,
+              highlightStrength: 0,
+              focusLift: 0,
+              lastLineP: -1,
+              accentColor: new THREE.Color(spec.accentColor),
+            });
           });
 
-          const anchor = new THREE.Vector3(...spec.calloutAnchor);
-          const lineGeo = new THREE.BufferGeometry().setFromPoints([
-            anchor.clone(),
-            anchor.clone(),
-          ]);
-          const lineMat = new THREE.LineDashedMaterial({
-            color: new THREE.Color(spec.accentColor),
-            dashSize: 0.04,
-            gapSize: 0.025,
-            transparent: true,
-            opacity: 0,
-          });
-          const explosionLine = new THREE.Line(lineGeo, lineMat);
-          modelHolder.add(explosionLine);
-
-          parts.push({
-            specIndex: idx,
-            group: obj,
-            basePos: obj.position.clone(),
-            baseRot: obj.rotation.clone(),
-            meshes,
-            originalEmissive,
-            explosionLine,
-          });
-        });
-
-        cachedMeshes = parts.flatMap((p) => p.meshes);
-        setLoadStatus('ready');
-      },
-      undefined,
-      (err) => {
-        console.error('Failed to load sensory-steps-glasses.glb:', err);
-        setLoadStatus('error');
-      }
-    );
+          cachedMeshes = parts.flatMap((p) => p.meshes);
+          setLoadStatus('ready');
+        },
+        undefined,
+        (err) => {
+          if (disposed) return;
+          if (retryCount < 2) {
+            retryCount += 1;
+            retryTimer = window.setTimeout(loadModel, 450 * retryCount);
+            return;
+          }
+          console.error('Failed to load sensory-steps-glasses.glb:', err);
+          setLoadStatus('error');
+        }
+      );
+    };
+    loadModel();
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -548,11 +644,16 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
+    let canvasWidth = width;
+    let canvasHeight = height;
+
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       const { width: w, height: h } = entry.contentRect;
       if (w <= 0 || h <= 0) return;
+      canvasWidth = w;
+      canvasHeight = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -564,23 +665,48 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       (entries) => {
         isVisible = entries[0]?.isIntersecting ?? true;
       },
-      { threshold: 0.02 }
+      { threshold: 0.01, rootMargin: '240px 0px' }
     );
     io.observe(wrapper);
 
-    let currentExplode = 0;
+    let smoothP = scrollMotionRef.current.progress;
+    let currentExplode = explodeRef.current;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const desiredTarget = new THREE.Vector3();
-    const partBox = new THREE.Box3();
-    const partCenter = new THREE.Vector3();
+    const neighborTarget = new THREE.Vector3();
     const tmpVec = new THREE.Vector3();
     const tmpAnchor = new THREE.Vector3();
     const tmpOffset = new THREE.Vector3();
     const clock = new THREE.Clock();
     let rafId = 0;
 
+    const partCount = HARDWARE_COMPONENTS.length;
+    const staggerSpan = 0.034;
+    const activeSpan = 1 - (partCount - 1) * staggerSpan;
+
+    const evalPartProgress = (specIdx: number, explodeVal: number) =>
+      smootherstep(THREE.MathUtils.clamp((explodeVal - specIdx * staggerSpan) / activeSpan, 0, 1));
+
+    const getComponentTarget = (specIdx: number, explodeVal: number, out: THREE.Vector3) => {
+      const spec = HARDWARE_COMPONENTS[specIdx];
+      if (!spec || spec.id === 'frame') {
+        out.set(0.0, 0.04, 0.12);
+        return;
+      }
+      const p = parts.find((item) => item.specIndex === specIdx);
+      if (p) {
+        const pp = evalPartProgress(specIdx, explodeVal);
+        const [ox, oy, oz] = spec.explodeOffset;
+        out.set(p.baseCenter.x + ox * pp, p.baseCenter.y + oy * pp, p.baseCenter.z + oz * pp);
+      } else {
+        out.set(...spec.calloutAnchor);
+      }
+    };
+
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      if (!isVisible || propsRef.current.paused) {
+      if (contextLost || !isVisible || propsRef.current.paused) {
         clock.getDelta();
         return;
       }
@@ -589,11 +715,27 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       const elapsed = clock.getElapsedTime();
       const { activeIndex: actIdx, freeOrbit: orbitMode, pipelineMode: pipe } = propsRef.current;
       const targetExplode = explodeRef.current;
+      const scrollMotion = scrollMotionRef.current;
+      const reduceMotion = reducedMotion.matches;
 
       controls.enableZoom = orbitMode;
 
-      const explodeAlpha = 1 - Math.exp(-9.5 * dt);
-      currentExplode += (targetExplode - currentExplode) * explodeAlpha;
+      // Rate-limited, unconditionally stable exponential damping for zero wobble on fast scrolls
+      const targetP = scrollMotion.progress;
+      const pAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 9.5) * dt);
+      let pStep = (targetP - smoothP) * pAlpha;
+      const maxPStep = 0.65 * dt;
+      if (!reduceMotion && Math.abs(pStep) > maxPStep) {
+        pStep = Math.sign(pStep) * maxPStep;
+      }
+      smoothP += pStep;
+
+      const expAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 10.5) * dt);
+      currentExplode = THREE.MathUtils.clamp(
+        currentExplode + (targetExplode - currentExplode) * expAlpha,
+        0,
+        1
+      );
 
       // Re-engage auto-camera when crossing between assembled <-> overview threshold
       const isOverExploded = currentExplode > 0.55;
@@ -602,32 +744,38 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         autoCameraActiveRef.current = true;
       }
 
-      const floatAmp = THREE.MathUtils.lerp(0.016, 0.004, currentExplode);
-      modelHolder.position.y = Math.sin(elapsed * 1.35) * floatAmp;
+      // Rock-steady studio float (smoothly fades out as soon as scroll disassembly begins)
+      const heroIdleWeight = THREE.MathUtils.clamp(1 - smoothP / 0.08, 0, 1);
+      const floatAmp = reduceMotion ? 0 : 0.011 * heroIdleWeight;
+      modelHolder.position.y = Math.sin(elapsed * 1.25) * floatAmp;
 
-      // Keep modelHolder orientation stable so user's 360° OrbitControls rotation is crisp and predictable
-      if (actIdx === -1 && autoCameraActiveRef.current && !orbitMode) {
-        const targetRotY = Math.sin(elapsed * 0.4) * 0.08;
-        modelHolder.rotation.y += (targetRotY - modelHolder.rotation.y) * (1 - Math.exp(-5 * dt));
-      } else if (!autoCameraActiveRef.current || orbitMode || actIdx >= 0) {
-        modelHolder.rotation.y += (0 - modelHolder.rotation.y) * (1 - Math.exp(-5 * dt));
+      const rotLerp = 1 - Math.exp(-5.0 * dt);
+      modelHolder.rotation.x = 0;
+      modelHolder.rotation.z = 0;
+      if (heroIdleWeight > 0.05 && autoCameraActiveRef.current && !orbitMode && !reduceMotion) {
+        const targetRotY = Math.sin(elapsed * 0.4) * 0.075 * heroIdleWeight;
+        modelHolder.rotation.y += (targetRotY - modelHolder.rotation.y) * rotLerp;
+      } else {
+        modelHolder.rotation.y += (0 - modelHolder.rotation.y) * rotLerp;
       }
 
-      const w = renderer.domElement.clientWidth;
-      const h = renderer.domElement.clientHeight;
+      // Subtle steady studio reticle
+      reticle.scale.setScalar(1 + currentExplode * 0.14);
+      if (!reduceMotion) {
+        reticle.rotation.z += dt * 0.08;
+      }
 
-      let activePartRecord: PartRecord | null = null;
+      const w = canvasWidth;
+      const h = canvasHeight;
+      const smoothAlpha = 1 - Math.exp(-11 * dt);
 
       parts.forEach((part) => {
         const spec = HARDWARE_COMPONENTS[part.specIndex];
         const [ox, oy, oz] = spec.explodeOffset;
         const [rx, ry, rz] = spec.explodeRotation;
 
-        const partProgress = THREE.MathUtils.clamp(
-          currentExplode * 1.06 - part.specIndex * 0.012,
-          0,
-          1
-        );
+        const partProgress = evalPartProgress(part.specIndex, currentExplode);
+        const isHighlighted = actIdx === part.specIndex || hoveredRef.current === part.specIndex;
 
         part.group.position.set(
           part.basePos.x + ox * partProgress,
@@ -640,66 +788,108 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
           part.baseRot.z + rz * partProgress
         );
 
-        if (part.specIndex === actIdx) {
-          activePartRecord = part;
-        }
-
-        const lineAttr = part.explosionLine.geometry.getAttribute('position') as THREE.BufferAttribute;
         tmpAnchor.set(...spec.calloutAnchor);
         const exX = tmpAnchor.x + ox * partProgress;
         const exY = tmpAnchor.y + oy * partProgress;
         const exZ = tmpAnchor.z + oz * partProgress;
-        lineAttr.setXYZ(0, tmpAnchor.x, tmpAnchor.y, tmpAnchor.z);
-        lineAttr.setXYZ(1, exX, exY, exZ);
-        lineAttr.needsUpdate = true;
-        part.explosionLine.computeLineDistances();
 
-        const isHighlighted = actIdx === part.specIndex || hoveredRef.current === part.specIndex;
+        if (Math.abs(partProgress - part.lastLineP) > 1e-4) {
+          part.lastLineP = partProgress;
+          const lineAttr = part.explosionLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+          lineAttr.setXYZ(0, tmpAnchor.x, tmpAnchor.y, tmpAnchor.z);
+          lineAttr.setXYZ(1, exX, exY, exZ);
+          lineAttr.needsUpdate = true;
+          part.explosionLine.computeLineDistances();
+        }
+
+        const targetLineOpacity = currentExplode > 0.08 ? (isHighlighted ? 0.9 : 0.28) : 0;
+        part.lineOpacity += (targetLineOpacity - part.lineOpacity) * smoothAlpha;
         const lineMat = part.explosionLine.material as THREE.LineDashedMaterial;
-        lineMat.opacity = currentExplode > 0.08 ? (isHighlighted ? 0.88 : 0.28) : 0;
+        lineMat.opacity = part.lineOpacity;
 
         let pipelineBoost = 0;
         if (pipe !== 'idle') {
           const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.2 - part.specIndex * 1.1);
-          if (pipe === 'ocr' && ['camera', 'ribbon', 'pi', 'earbuds'].includes(spec.id)) {
+          if (pipe === 'power' && ['battery', 'wiring', 'pi', 'touch_mic'].includes(spec.id)) {
+            pipelineBoost = pulse * 0.72;
+          } else if (pipe === 'ocr' && ['camera', 'ribbon', 'pi', 'earbuds'].includes(spec.id)) {
             pipelineBoost = pulse * 0.65;
-          } else if (pipe === 'detect' && ['camera', 'pi', 'earbuds'].includes(spec.id)) {
+          } else if (pipe === 'detect' && ['camera', 'ribbon', 'pi', 'earbuds'].includes(spec.id)) {
             pipelineBoost = pulse * 0.65;
-          } else if (pipe === 'translate' && ['touch_mic', 'pi', 'earbuds'].includes(spec.id)) {
+          } else if (pipe === 'translate' && ['touch_mic', 'wiring', 'pi', 'earbuds'].includes(spec.id)) {
             pipelineBoost = pulse * 0.65;
           }
         }
 
-        const accent = new THREE.Color(spec.accentColor);
-        const highlightStrength = isHighlighted
+        const targetHighlight = isHighlighted
           ? 0.30 + 0.08 * Math.sin(elapsed * 4)
           : pipelineBoost;
+        part.highlightStrength += (targetHighlight - part.highlightStrength) * smoothAlpha;
 
         part.meshes.forEach((mesh) => {
           const mat = mesh.material as THREE.MeshStandardMaterial;
           const orig = part.originalEmissive.get(mesh);
-          if (!mat || !orig) return;
-          if (highlightStrength > 0.01) {
-            mat.emissive.copy(orig.color).lerp(accent, 0.72);
-            mat.emissiveIntensity = orig.intensity + highlightStrength;
+          if (!mat || !orig || !mat.emissive) return;
+          if (part.highlightStrength > 0.01) {
+            if (spec.id === 'wiring') {
+              // Preserve each wire's distinct color (Red +5V, Black GND, Violet Touch, Cyan Mic) while glowing
+              mat.emissive.copy(mat.color).lerp(part.accentColor, 0.22);
+            } else {
+              mat.emissive.copy(orig.color).lerp(part.accentColor, 0.72);
+            }
+            mat.emissiveIntensity = orig.intensity + part.highlightStrength;
           } else {
             mat.emissive.copy(orig.color);
             mat.emissiveIntensity = orig.intensity;
           }
         });
 
+        // Animate current/signal tracer orbs traveling from left battery/touch -> brow bridge -> right Pi
+        if (spec.id === 'wiring') {
+          const activeSpecId = actIdx >= 0 ? HARDWARE_COMPONENTS[actIdx]?.id : '';
+          const showPowerOrbs =
+            pipe === 'power' ||
+            pipe === 'translate' ||
+            activeSpecId === 'wiring' ||
+            activeSpecId === 'battery' ||
+            activeSpecId === 'pi';
+
+          if (showPowerOrbs && !reduceMotion) {
+            pulseOrbMat.color.setHex(pipe === 'translate' ? 0xa855f7 : 0xfbbf24);
+            pulseOrbMat.opacity = 0.92;
+            const startT = pipe === 'translate' ? 0.24 : 0.0;
+            pulseOrbs.forEach((orb, orbIdx) => {
+              orb.visible = true;
+              const rawT = (elapsed * 0.42 + orbIdx / pulseOrbs.length) % 1;
+              const u = startT + rawT * (1 - startT);
+              powerPulseCurve.getPointAt(u, tmpVec);
+              orb.position.copy(tmpVec);
+            });
+          } else {
+            pulseOrbMat.opacity = 0;
+            pulseOrbs.forEach((orb) => {
+              orb.visible = false;
+            });
+          }
+        }
+
         const pinEl = pinRefs.current[part.specIndex];
         if (pinEl) {
           tmpVec.set(exX, exY, exZ).applyMatrix4(modelHolder.matrixWorld).project(camera);
-          const showPin = tmpVec.z < 1 && currentExplode > 0.22;
-          if (showPin) {
+          const showPin = tmpVec.z < 1 && currentExplode > 0.2;
+          const targetPinOpacity = showPin ? 1 : 0;
+          const targetPinScale = showPin ? (isHighlighted ? 1.09 : 1) : 0.84;
+          part.pinOpacity += (targetPinOpacity - part.pinOpacity) * smoothAlpha;
+          part.pinScale += (targetPinScale - part.pinScale) * smoothAlpha;
+
+          if (part.pinOpacity > 0.02) {
             const px = (tmpVec.x * 0.5 + 0.5) * w;
             const py = (-tmpVec.y * 0.5 + 0.5) * h;
-            pinEl.style.opacity = '1';
-            pinEl.style.pointerEvents = 'auto';
-            pinEl.style.transform = `translate3d(${px}px, ${py}px, 0) translate(-50%, -50%) scale(${
-              isHighlighted ? 1.08 : 1
-            })`;
+            pinEl.style.opacity = part.pinOpacity.toFixed(3);
+            pinEl.style.pointerEvents = showPin ? 'auto' : 'none';
+            pinEl.style.transform = `translate3d(${px}px, ${py}px, 0) translate(-50%, -50%) scale(${part.pinScale.toFixed(
+              3
+            )})`;
           } else {
             pinEl.style.opacity = '0';
             pinEl.style.pointerEvents = 'none';
@@ -707,48 +897,77 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         }
       });
 
-      // Only glide camera automatically when autoCameraActiveRef is true; user drags release it for full 360° spin!
+      // Continuous monotonic scroll-choreographed camera (unconditionally stable exponential damping)
       if (!orbitMode && autoCameraActiveRef.current) {
+        const p = smoothP;
         let targetAz = 0.62;
         let targetEl = 0.24;
         let targetRad = 3.15;
 
-        if (activePartRecord) {
-          const spec = HARDWARE_COMPONENTS[(activePartRecord as PartRecord).specIndex];
-          if (spec.id === 'frame') {
-            // Zoomed-out full-assembly view ONLY for Smart Eyewear Frame & PLA Pod
-            desiredTarget.set(0.0, 0.04, 0.12);
-          } else {
-            modelHolder.updateMatrixWorld(true);
-            partBox.setFromObject((activePartRecord as PartRecord).group);
-            partBox.getCenter(partCenter);
-            desiredTarget.copy(partCenter);
-          }
-          targetAz = spec.orbitAzimuth;
-          targetEl = spec.orbitElevation;
-          targetRad = spec.orbitRadius;
-        } else if (currentExplode > 0.55) {
-          desiredTarget.set(0.04, 0.02, 0.08);
-          targetAz = 0.68;
-          targetEl = 0.28;
-          targetRad = 3.65;
+        const firstCenterP = 0.13 + (0.5 / partCount) * (0.88 - 0.13);
+        const lastCenterP = 0.13 + ((partCount - 0.5) / partCount) * (0.88 - 0.13);
+
+        if (p <= firstCenterP) {
+          // Smooth hero -> frame transition
+          const u = smootherstep(p / firstCenterP);
+          const firstSpec = HARDWARE_COMPONENTS[0];
+          getComponentTarget(0, currentExplode, neighborTarget);
+          desiredTarget.set(0.0, 0.02, 0.05).lerp(neighborTarget, u);
+          targetAz = THREE.MathUtils.lerp(0.62, unwrapAngleNear(0.62, firstSpec.orbitAzimuth), u);
+          targetEl = THREE.MathUtils.lerp(0.24, firstSpec.orbitElevation, u);
+          targetRad = THREE.MathUtils.lerp(3.15, firstSpec.orbitRadius, u);
+        } else if (p < lastCenterP) {
+          // Monotonic dwell + S-curve glide between consecutive component centers
+          const slice = (p - 0.13) / (0.88 - 0.13);
+          const compPos = THREE.MathUtils.clamp(slice * partCount - 0.5, 0, partCount - 1);
+          const i0 = Math.min(partCount - 2, Math.floor(compPos));
+          const i1 = i0 + 1;
+          const frac = compPos - i0;
+          const blend = frac <= 0.22 ? 0 : frac >= 0.78 ? 1 : smootherstep((frac - 0.22) / 0.56);
+
+          const spec0 = HARDWARE_COMPONENTS[i0];
+          const spec1 = HARDWARE_COMPONENTS[i1];
+          getComponentTarget(i0, currentExplode, desiredTarget);
+          getComponentTarget(i1, currentExplode, neighborTarget);
+          desiredTarget.lerp(neighborTarget, blend);
+
+          targetAz = THREE.MathUtils.lerp(
+            spec0.orbitAzimuth,
+            unwrapAngleNear(spec0.orbitAzimuth, spec1.orbitAzimuth),
+            blend
+          );
+          targetEl = THREE.MathUtils.lerp(spec0.orbitElevation, spec1.orbitElevation, blend);
+          targetRad = THREE.MathUtils.lerp(spec0.orbitRadius, spec1.orbitRadius, blend);
         } else {
-          desiredTarget.set(0.0, 0.02, 0.05);
-          targetAz = 0.62;
-          targetEl = 0.24;
-          targetRad = 3.15;
+          // Smooth glide from last module (Earbuds) into full Overview pose
+          const u = smootherstep((p - lastCenterP) / Math.max(0.01, 1 - lastCenterP));
+          const lastSpec = HARDWARE_COMPONENTS[partCount - 1];
+          getComponentTarget(partCount - 1, currentExplode, desiredTarget);
+          neighborTarget.set(0.04, 0.02, 0.08);
+          desiredTarget.lerp(neighborTarget, u);
+          targetAz = THREE.MathUtils.lerp(
+            lastSpec.orbitAzimuth,
+            unwrapAngleNear(lastSpec.orbitAzimuth, 0.54),
+            u
+          );
+          targetEl = THREE.MathUtils.lerp(lastSpec.orbitElevation, 0.30, u);
+          targetRad = THREE.MathUtils.lerp(lastSpec.orbitRadius, 3.76, u);
         }
 
-        const camLerp = 1 - Math.exp(-5.8 * dt);
-        currentTarget.lerp(desiredTarget, camLerp);
-        curAzimuth = shortestAngleLerp(curAzimuth, targetAz, camLerp);
-        curElevation += (targetEl - curElevation) * camLerp;
-        curRadius += (targetRad - curRadius) * camLerp;
+        const camAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 8.2) * dt);
+        const unwrappedAz = unwrapAngleNear(curAzimuth, targetAz);
+        curAzimuth += (unwrappedAz - curAzimuth) * camAlpha;
+        curElevation += (targetEl - curElevation) * camAlpha;
+        curRadius += (targetRad - curRadius) * camAlpha;
+        currentTarget.lerp(desiredTarget, camAlpha);
 
         applySphericalCamera(curAzimuth, curElevation, curRadius, currentTarget);
+        camera.lookAt(currentTarget);
         controls.target.copy(currentTarget);
       } else {
-        // Sync spherical trackers without allocating a new Vector3 per frame
+        controls.update();
+
+        // Sync trackers cleanly when user takes manual 360° control
         tmpOffset.copy(camera.position).sub(controls.target);
         curRadius = tmpOffset.length();
         curElevation = Math.asin(THREE.MathUtils.clamp(tmpOffset.y / Math.max(0.001, curRadius), -0.99, 0.99));
@@ -756,19 +975,22 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         currentTarget.copy(controls.target);
       }
 
-      controls.update();
       renderer.render(scene, camera);
     };
 
     animate();
 
     return () => {
+      disposed = true;
+      window.clearTimeout(retryTimer);
       cancelAnimationFrame(rafId);
       io.disconnect();
       resizeObserver.disconnect();
       mql.removeEventListener('change', sync3DTheme);
       themeAttrObs.disconnect();
       controls.removeEventListener('start', onControlStart);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -776,16 +998,22 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       pmremGenerator.dispose();
       envTexture.dispose();
       shadowTex.dispose();
+      pulseOrbGeo.dispose();
+      pulseOrbMat.dispose();
       Object.values(textures).forEach((t) => t.dispose());
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
     };
-  }, [explodeRef]);
+  }, [explodeRef, scrollMotionRef, reloadNonce]);
 
   return (
-    <div ref={wrapperRef} className="relative h-full w-full select-none">
+    <div
+      ref={wrapperRef}
+      data-orbit-zoom={freeOrbit ? 'true' : undefined}
+      className="relative h-full w-full select-none"
+    >
       <div ref={mountRef} className="h-full w-full" />
 
       {loadStatus === 'loading' && (
@@ -797,9 +1025,21 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         </div>
       )}
       {loadStatus === 'error' && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="rounded-xl border border-rose-400/50 bg-[var(--bg-surface)] px-5 py-3 text-sm text-rose-500 shadow">
-            Could not load <code>/models/sensory-steps-glasses.glb</code>.
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="flex items-center gap-3 rounded-xl border border-rose-400/50 bg-[var(--bg-surface)] px-5 py-3 text-sm text-rose-500 shadow">
+            <span>
+              Could not load <code>/models/sensory-steps-glasses.glb</code>.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setLoadStatus('loading');
+                setReloadNonce((n) => n + 1);
+              }}
+              className="rounded-full bg-rose-500 px-3 py-1 text-xs font-semibold text-white transition hover:bg-rose-600"
+            >
+              Retry
+            </button>
           </div>
         </div>
       )}

@@ -8,6 +8,7 @@ import {
   Glasses,
   Headphones,
   Mic,
+  Zap,
 } from 'lucide-react';
 
 interface ComponentIconProps {
@@ -29,6 +30,8 @@ export const ComponentIcon: React.FC<ComponentIconProps> = ({ id, className = 'h
       return <Mic className={className} />;
     case 'battery':
       return <BatteryCharging className={className} />;
+    case 'wiring':
+      return <Zap className={className} />;
     case 'earbuds':
       return <Headphones className={className} />;
     default:
