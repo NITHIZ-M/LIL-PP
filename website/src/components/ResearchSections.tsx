@@ -103,7 +103,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
         </div>
 
         <div className="reveal-block mt-9 grid gap-5 md:grid-cols-3">
-          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6">
+          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--border-accent)] hover:shadow-md">
             <div>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-accent-soft)] text-[var(--brand-blue-text)]">
                 <FileText className="h-5 w-5" />
@@ -127,7 +127,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6">
+          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--border-accent)] hover:shadow-md">
             <div>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-green-soft)] text-[var(--text-green)]">
                 <Cpu className="h-5 w-5" />
@@ -151,13 +151,13 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6">
+          <div className="flex flex-col justify-between rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--border-accent)] hover:shadow-md">
             <div>
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-info-soft)] text-[var(--brand-blue-text)]">
                 <Globe className="h-5 w-5" />
               </div>
               <h3 className="mt-4 font-display text-xl font-bold text-[var(--text-main)]">
-                Multilingual & Silent Control
+                Multilingual &amp; Silent Control
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--text-muted)]">
                 Translates offline across 5 languages with Argos Translate, controlled via Vosk
@@ -170,14 +170,14 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                 onClick={() => onInspectComponent('touch_mic')}
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--border-accent)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--brand-blue-text)] transition hover:bg-[var(--brand-blue)] hover:text-white"
               >
-                View Touch & Mic in 3D <ArrowUpRight className="h-3 w-3" />
+                View Touch &amp; Mic in 3D <ArrowUpRight className="h-3 w-3" />
               </button>
             </div>
           </div>
         </div>
 
         <div className="reveal-block mt-6 grid gap-4 md:grid-cols-2">
-          <div className="flex items-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-5">
+          <div className="flex items-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-5 transition-all duration-300 hover:border-[var(--border-accent)] hover:shadow-xs">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-accent-soft)] text-[var(--brand-blue-text)]">
               <Volume2 className="h-5 w-5" />
             </div>
@@ -191,7 +191,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-5">
+          <div className="flex items-center gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-5 transition-all duration-300 hover:border-[var(--border-accent)] hover:shadow-xs">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-green-soft)] text-[var(--text-green)]">
               <ShieldCheck className="h-5 w-5" />
             </div>
@@ -226,7 +226,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
           </div>
 
           <div className="reveal-block mt-8 grid gap-6 lg:grid-cols-12">
-            <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs lg:col-span-7">
+            <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs transition-all duration-300 hover:border-[var(--border-accent)] hover:shadow-sm lg:col-span-7">
               <div className="flex items-center justify-between">
                 <span className="font-display text-lg font-bold text-[var(--text-main)]">
                   Hardware Bill of Materials
@@ -255,7 +255,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                   return (
                     <div
                       key={item.component}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 -mx-2 py-2.5 text-xs transition-colors hover:bg-[var(--bg-surface-alt)]"
                     >
                       <div className="flex items-center gap-2.5">
                         <span
@@ -295,7 +295,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
             </div>
 
             <div className="flex flex-col gap-6 lg:col-span-5">
-              <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs">
+              <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs transition-all duration-300 hover:border-[var(--border-accent)] hover:shadow-sm">
                 <h3 className="font-display text-lg font-bold text-[var(--text-main)]">
                   Price vs Commercial Wearables
                 </h3>
@@ -312,7 +312,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                         </div>
                         <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-pill)]">
                           <div
-                            className="h-full rounded-full"
+                            className="h-full rounded-full transition-all duration-700 ease-out"
                             style={{ width: `${widthPct}%`, backgroundColor: item.color }}
                           />
                         </div>
@@ -322,7 +322,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs">
+              <div className="rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 shadow-xs transition-all duration-300 hover:border-[var(--border-accent)] hover:shadow-sm">
                 <h3 className="font-display text-lg font-bold text-[var(--text-main)]">
                   Quick Comparison
                 </h3>
@@ -434,7 +434,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                     value={senderName}
                     onChange={(e) => setSenderName(e.target.value)}
                     placeholder="e.g. Priya Sharma"
-                    className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)]"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)] focus:ring-2 focus:ring-[#0866FF]/15"
                   />
                 </div>
                 <div>
@@ -451,7 +451,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                     value={senderEmail}
                     onChange={(e) => setSenderEmail(e.target.value)}
                     placeholder="you@organization.org"
-                    className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)]"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)] focus:ring-2 focus:ring-[#0866FF]/15"
                   />
                 </div>
               </div>

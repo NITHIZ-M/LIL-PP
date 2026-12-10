@@ -23,6 +23,10 @@ interface GlassesCanvasProps {
   pipelineMode: ActivePipelineMode;
   /** Pause WebGL render loop while side menu drawer is open */
   paused?: boolean;
+  /** Enable gentle 360° turntable auto-rotation (used in Full Screen studio) */
+  autoRotate?: boolean;
+  /** Fullscreen studio mode allows wheel zoom directly over the canvas */
+  isFullscreen?: boolean;
   /** Callback when user clicks a 3D part or pin directly */
   onSelectComponent: (index: number) => void;
 }
@@ -244,6 +248,8 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
   resetNonce,
   pipelineMode,
   paused = false,
+  autoRotate = false,
+  isFullscreen = false,
   onSelectComponent,
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +261,8 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     freeOrbit,
     pipelineMode,
     paused,
+    autoRotate,
+    isFullscreen,
   });
 
   // Tracks whether camera should auto-glide to preset (true on chapter switch / reset, yields immediately on user drag!)
@@ -267,11 +275,11 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
   const onSelectRef = useRef(onSelectComponent);
 
   useEffect(() => {
-    propsRef.current = { activeIndex, freeOrbit, pipelineMode, paused };
+    propsRef.current = { activeIndex, freeOrbit, pipelineMode, paused, autoRotate, isFullscreen };
     if (!freeOrbit) {
       autoCameraActiveRef.current = true;
     }
-  }, [activeIndex, freeOrbit, pipelineMode, paused]);
+  }, [activeIndex, freeOrbit, pipelineMode, paused, autoRotate, isFullscreen]);
 
   useEffect(() => {
     if (resetNonce > 0) {
@@ -341,9 +349,15 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     scene.add(metaRimLight);
 
     const shadowTex = createContactShadowTexture();
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(3.4, 3.4),
-      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+      shadowMat
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = -0.68;
@@ -363,16 +377,18 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     reticle.position.y = -0.675;
     scene.add(reticle);
 
-    // Auto-adapt 3D studio lighting & reticle to System Light / Dark theme
+    // Auto-adapt 3D studio lighting, shadow, exposure & reticle to System Light / Dark theme
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
     const sync3DTheme = () => {
       const explicit = document.documentElement.getAttribute('data-theme');
       const isDark = explicit ? explicit === 'dark' : mql.matches;
-      hemi.intensity = isDark ? 0.95 : 1.15;
+      hemi.intensity = isDark ? 0.95 : 1.18;
       hemi.groundColor.setHex(isDark ? 0x1e293b : 0xdbeafe);
-      metaRimLight.intensity = isDark ? 1.35 : 0.95;
+      metaRimLight.intensity = isDark ? 1.35 : 0.9;
       reticleMat.color.setHex(isDark ? 0x38bdf8 : 0x0866ff);
-      reticleMat.opacity = isDark ? 0.24 : 0.16;
+      reticleMat.opacity = isDark ? 0.24 : 0.18;
+      shadowMat.opacity = isDark ? 0.55 : 0.95;
+      renderer.toneMappingExposure = isDark ? 1.2 : 1.12;
     };
     sync3DTheme();
     mql.addEventListener('change', sync3DTheme);
@@ -657,6 +673,9 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (!contextLost) {
+        renderer.render(scene, camera);
+      }
     });
     resizeObserver.observe(container);
 
@@ -671,6 +690,9 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
 
     let smoothP = scrollMotionRef.current.progress;
     let currentExplode = explodeRef.current;
+    let spinAzOffset = 0;
+    let partDwellTime = 0;
+    let lastCameraSliceIdx = -1;
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const desiredTarget = new THREE.Vector3();
@@ -713,24 +735,32 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
 
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
-      const { activeIndex: actIdx, freeOrbit: orbitMode, pipelineMode: pipe } = propsRef.current;
+      const {
+        activeIndex: actIdx,
+        freeOrbit: orbitMode,
+        pipelineMode: pipe,
+        autoRotate: spinMode,
+        isFullscreen: fsMode,
+      } = propsRef.current;
       const targetExplode = explodeRef.current;
       const scrollMotion = scrollMotionRef.current;
       const reduceMotion = reducedMotion.matches;
 
       controls.enableZoom = orbitMode;
+      controls.autoRotate = Boolean(spinMode) && !reduceMotion;
+      controls.autoRotateSpeed = 1.65;
 
-      // Rate-limited, unconditionally stable exponential damping for zero wobble on fast scrolls
+      // Unhurried, rate-limited damping for calm, velvety scroll flow & zero wobble
       const targetP = scrollMotion.progress;
-      const pAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 9.5) * dt);
+      const pAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 4.4) * dt);
       let pStep = (targetP - smoothP) * pAlpha;
-      const maxPStep = 0.65 * dt;
+      const maxPStep = 0.25 * dt;
       if (!reduceMotion && Math.abs(pStep) > maxPStep) {
         pStep = Math.sign(pStep) * maxPStep;
       }
       smoothP += pStep;
 
-      const expAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 10.5) * dt);
+      const expAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 5.8) * dt);
       currentExplode = THREE.MathUtils.clamp(
         currentExplode + (targetExplode - currentExplode) * expAlpha,
         0,
@@ -897,7 +927,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         }
       });
 
-      // Continuous monotonic scroll-choreographed camera (unconditionally stable exponential damping)
+      // Continuous monotonic scroll-choreographed camera with slow zoom-in & arcing switches
       if (!orbitMode && autoCameraActiveRef.current) {
         const p = smoothP;
         let targetAz = 0.62;
@@ -907,23 +937,42 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         const firstCenterP = 0.13 + (0.5 / partCount) * (0.88 - 0.13);
         const lastCenterP = 0.13 + ((partCount - 0.5) / partCount) * (0.88 - 0.13);
 
+        // Track gentle dwell time when resting on a component for subtle slow macro zoom
+        const isScrollingActive = Math.abs(targetP - smoothP) > 0.0025;
+        if (isScrollingActive || p < 0.13 || p >= 0.88) {
+          partDwellTime *= Math.exp(-3.2 * dt);
+        } else {
+          partDwellTime = Math.min(5.0, partDwellTime + dt);
+        }
+
         if (p <= firstCenterP) {
-          // Smooth hero -> frame transition
+          // Smooth hero -> frame transition with gentle breath arc
+          lastCameraSliceIdx = -1;
           const u = smootherstep(p / firstCenterP);
+          const breathArc = Math.sin(u * Math.PI);
           const firstSpec = HARDWARE_COMPONENTS[0];
           getComponentTarget(0, currentExplode, neighborTarget);
           desiredTarget.set(0.0, 0.02, 0.05).lerp(neighborTarget, u);
           targetAz = THREE.MathUtils.lerp(0.62, unwrapAngleNear(0.62, firstSpec.orbitAzimuth), u);
-          targetEl = THREE.MathUtils.lerp(0.24, firstSpec.orbitElevation, u);
-          targetRad = THREE.MathUtils.lerp(3.15, firstSpec.orbitRadius, u);
+          targetEl = THREE.MathUtils.lerp(0.24, firstSpec.orbitElevation, u) + breathArc * 0.04;
+          targetRad = THREE.MathUtils.lerp(3.15, firstSpec.orbitRadius, u) + breathArc * 0.25;
         } else if (p < lastCenterP) {
-          // Monotonic dwell + S-curve glide between consecutive component centers
+          // Monotonic dwell + wide S-curve arcing glide + slow zoom onto each component
           const slice = (p - 0.13) / (0.88 - 0.13);
-          const compPos = THREE.MathUtils.clamp(slice * partCount - 0.5, 0, partCount - 1);
+          const compFloat = slice * partCount;
+          const curIdx = Math.min(partCount - 1, Math.max(0, Math.floor(compFloat)));
+          if (curIdx !== lastCameraSliceIdx) {
+            lastCameraSliceIdx = curIdx;
+            partDwellTime = 0;
+          }
+          const localT = THREE.MathUtils.clamp(compFloat - curIdx, 0, 1);
+
+          const compPos = THREE.MathUtils.clamp(compFloat - 0.5, 0, partCount - 1);
           const i0 = Math.min(partCount - 2, Math.floor(compPos));
           const i1 = i0 + 1;
           const frac = compPos - i0;
-          const blend = frac <= 0.22 ? 0 : frac >= 0.78 ? 1 : smootherstep((frac - 0.22) / 0.56);
+          const blend = frac <= 0.15 ? 0 : frac >= 0.85 ? 1 : smootherstep((frac - 0.15) / 0.70);
+          const switchArc = Math.sin(blend * Math.PI);
 
           const spec0 = HARDWARE_COMPONENTS[i0];
           const spec1 = HARDWARE_COMPONENTS[i1];
@@ -938,9 +987,21 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
           );
           targetEl = THREE.MathUtils.lerp(spec0.orbitElevation, spec1.orbitElevation, blend);
           targetRad = THREE.MathUtils.lerp(spec0.orbitRadius, spec1.orbitRadius, blend);
+
+          // Bell-shaped slow zoom-in centered on each part (0 at boundaries -> peak zoom at center)
+          const focusBell = Math.sin(localT * Math.PI);
+          const scrollZoomIn = 1 - 0.13 * focusBell;
+          const dwellZoomIn = reduceMotion
+            ? 1
+            : 1 - 0.075 * focusBell * (1 - Math.exp(-0.45 * partDwellTime));
+          targetRad = targetRad * scrollZoomIn * dwellZoomIn + switchArc * 0.26;
+          targetEl += switchArc * 0.05;
+          targetAz += (localT - 0.5) * 0.08 * (1 - switchArc);
         } else {
           // Smooth glide from last module (Earbuds) into full Overview pose
+          lastCameraSliceIdx = -1;
           const u = smootherstep((p - lastCenterP) / Math.max(0.01, 1 - lastCenterP));
+          const breathArc = Math.sin(u * Math.PI);
           const lastSpec = HARDWARE_COMPONENTS[partCount - 1];
           getComponentTarget(partCount - 1, currentExplode, desiredTarget);
           neighborTarget.set(0.04, 0.02, 0.08);
@@ -950,11 +1011,23 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
             unwrapAngleNear(lastSpec.orbitAzimuth, 0.54),
             u
           );
-          targetEl = THREE.MathUtils.lerp(lastSpec.orbitElevation, 0.30, u);
-          targetRad = THREE.MathUtils.lerp(lastSpec.orbitRadius, 3.76, u);
+          targetEl = THREE.MathUtils.lerp(lastSpec.orbitElevation, 0.30, u) + breathArc * 0.04;
+          targetRad = THREE.MathUtils.lerp(lastSpec.orbitRadius, 3.76, u) + breathArc * 0.18;
         }
 
-        const camAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 8.2) * dt);
+        if (spinMode && !reduceMotion) {
+          spinAzOffset = (spinAzOffset + dt * 0.42) % (Math.PI * 2);
+          targetAz += spinAzOffset;
+        } else {
+          spinAzOffset = 0;
+        }
+
+        // Slightly tighter cinema framing in Full Screen studio
+        if (fsMode) {
+          targetRad *= 0.90;
+        }
+
+        const camAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 4.0) * dt);
         const unwrappedAz = unwrapAngleNear(curAzimuth, targetAz);
         curAzimuth += (unwrappedAz - curAzimuth) * camAlpha;
         curElevation += (targetEl - curElevation) * camAlpha;
@@ -965,6 +1038,8 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         camera.lookAt(currentTarget);
         controls.target.copy(currentTarget);
       } else {
+        spinAzOffset = 0;
+        partDwellTime = 0;
         controls.update();
 
         // Sync trackers cleanly when user takes manual 360° control
@@ -1011,7 +1086,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
   return (
     <div
       ref={wrapperRef}
-      data-orbit-zoom={freeOrbit ? 'true' : undefined}
+      data-orbit-zoom={freeOrbit || isFullscreen ? 'true' : undefined}
       className="relative h-full w-full select-none"
     >
       <div ref={mountRef} className="h-full w-full" />

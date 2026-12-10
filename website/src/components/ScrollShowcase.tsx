@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Aperture,
   BatteryCharging,
@@ -8,10 +8,13 @@ import {
   Fingerprint,
   Hand,
   Lock,
+  Maximize2,
+  Minimize2,
   Monitor,
   Moon,
   Move3d,
   RotateCcw,
+  RotateCw,
   Sparkles,
   Sun,
   Unlock,
@@ -51,6 +54,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
   onCycleTheme,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const studioRef = useRef<HTMLDivElement | null>(null);
   const explodeRef = useRef<number>(0);
   const scrollMotionRef = useRef<ScrollMotionState>({
     progress: 0,
@@ -58,16 +62,30 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
   });
   const smoothScrollRef = useRef<SmoothScrollController | null>(null);
   const pausedRef = useRef<boolean>(paused);
+  const isFullscreenRef = useRef<boolean>(false);
+  const freeOrbitRef = useRef<boolean>(false);
+  const prevFreeOrbitRef = useRef<boolean>(false);
   const percentTextRef = useRef<HTMLSpanElement | null>(null);
+  const fsPercentTextRef = useRef<HTMLSpanElement | null>(null);
   const sliderRef = useRef<HTMLInputElement | null>(null);
+  const fsSliderRef = useRef<HTMLInputElement | null>(null);
   const dirBadgeRef = useRef<HTMLSpanElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const fsProgressBarRef = useRef<HTMLDivElement | null>(null);
   const prevProgressRef = useRef<number>(0);
+  const applyProgressRef = useRef<((p: number) => void) | null>(null);
+  const startFsGlideRef = useRef<((targetP: number) => void) | null>(null);
+  const fsProgressRef = useRef<number>(0);
+  const fsTargetProgressRef = useRef<number>(0);
+  const chapterRef = useRef<number>(0);
 
   const [chapter, setChapter] = useState<number>(0);
   const [scrollDir, setScrollDir] = useState<'down' | 'up'>('down');
   const [manualExplode, setManualExplode] = useState<number | null>(null);
   const [freeOrbit, setFreeOrbit] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showFsCard, setShowFsCard] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const [pipelineMode, setPipelineMode] = useState<ActivePipelineMode>('idle');
 
@@ -75,26 +93,83 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
     pausedRef.current = paused;
   }, [paused]);
 
-  const manualRef = useRef<number | null>(null);
   useEffect(() => {
-    manualRef.current = manualExplode;
-    if (manualExplode !== null) {
-      explodeRef.current = manualExplode;
-      if (percentTextRef.current) {
-        percentTextRef.current.textContent = `${Math.round(manualExplode * 100)}%`;
-      }
-      if (sliderRef.current) {
-        sliderRef.current.value = String(Math.round(manualExplode * 100));
+    freeOrbitRef.current = freeOrbit;
+  }, [freeOrbit]);
+
+  useEffect(() => {
+    chapterRef.current = chapter;
+  }, [chapter]);
+
+  useEffect(() => {
+    isFullscreenRef.current = isFullscreen;
+    if (isFullscreen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      const curP = scrollMotionRef.current.progress;
+      fsProgressRef.current = curP;
+      fsTargetProgressRef.current = curP;
+      const pct = String(Math.round(explodeRef.current * 100));
+      if (fsSliderRef.current) fsSliderRef.current.value = pct;
+      if (fsPercentTextRef.current) fsPercentTextRef.current.textContent = `${pct}%`;
+      if (fsProgressBarRef.current) fsProgressBarRef.current.style.transform = `scaleX(${curP})`;
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [isFullscreen]);
+
+  const syncPageToFsProgress = useCallback(() => {
+    const el = trackRef.current;
+    if (!el || !smoothScrollRef.current) return;
+    const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+    const destY = el.offsetTop + fsProgressRef.current * scrollable;
+    smoothScrollRef.current.scrollTo(destY, true);
+  }, []);
+
+  const enterFullscreen = useCallback(async () => {
+    prevFreeOrbitRef.current = freeOrbitRef.current;
+    // Start fullscreen in Scroll Tour + 360° Drag mode so scrolling glides smoothly through 3D stages
+    setFreeOrbit(false);
+    setShowFsCard(true);
+    setIsFullscreen(true);
+    const el = studioRef.current;
+    if (el && typeof el.requestFullscreen === 'function' && !document.fullscreenElement) {
+      try {
+        await el.requestFullscreen();
+      } catch {
+        // Fallback viewport-fullscreen overlay remains active
       }
     }
-  }, [manualExplode]);
+  }, []);
 
-  const scrollToChapter = (targetChapter: number) => {
+  const exitFullscreen = useCallback(async () => {
+    syncPageToFsProgress();
+    setIsFullscreen(false);
+    setAutoRotate(false);
+    setFreeOrbit(prevFreeOrbitRef.current);
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // Ignore if already exited
+      }
+    }
+  }, [syncPageToFsProgress]);
+
+  const toggleFullscreen = () => {
+    if (isFullscreen) {
+      void exitFullscreen();
+    } else {
+      void enterFullscreen();
+    }
+  };
+
+  const scrollToChapter = useCallback((targetChapter: number) => {
     const el = trackRef.current;
     if (!el) return;
     setManualExplode(null);
     setResetNonce((n) => n + 1);
-    const scrollable = el.offsetHeight - window.innerHeight;
     let targetRatio = 0;
     if (targetChapter === 0) {
       targetRatio = 0;
@@ -104,13 +179,93 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       const compIdx = targetChapter - 1;
       targetRatio = 0.13 + ((compIdx + 0.5) / HARDWARE_COMPONENTS.length) * (0.88 - 0.13);
     }
+
+    if (isFullscreenRef.current && startFsGlideRef.current) {
+      startFsGlideRef.current(targetRatio);
+      return;
+    }
+
+    const scrollable = el.offsetHeight - window.innerHeight;
     const top = el.offsetTop + targetRatio * scrollable;
     if (smoothScrollRef.current) {
       smoothScrollRef.current.scrollTo(top);
     } else {
       window.scrollTo({ top, behavior: 'smooth' });
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && isFullscreenRef.current) {
+        syncPageToFsProgress();
+        setIsFullscreen(false);
+        setAutoRotate(false);
+        setFreeOrbit(prevFreeOrbitRef.current);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullscreenRef.current && !document.fullscreenElement) {
+        syncPageToFsProgress();
+        setIsFullscreen(false);
+        setAutoRotate(false);
+        setFreeOrbit(prevFreeOrbitRef.current);
+        return;
+      }
+      if (isFullscreenRef.current && !pausedRef.current) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            scrollToChapter(Math.min(TOTAL_CHAPTERS - 1, chapterRef.current + 1));
+            return;
+          }
+          if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            scrollToChapter(Math.max(0, chapterRef.current - 1));
+            return;
+          }
+        }
+      }
+      if ((e.key === 'f' || e.key === 'F') && !pausedRef.current) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        if (isFullscreenRef.current) {
+          void exitFullscreen();
+        } else {
+          void enterFullscreen();
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [enterFullscreen, exitFullscreen, scrollToChapter, syncPageToFsProgress]);
+
+  const manualRef = useRef<number | null>(null);
+  useEffect(() => {
+    manualRef.current = manualExplode;
+    if (manualExplode !== null) {
+      explodeRef.current = manualExplode;
+      const pct = Math.round(manualExplode * 100);
+      if (percentTextRef.current) {
+        percentTextRef.current.textContent = `${pct}%`;
+      }
+      if (fsPercentTextRef.current) {
+        fsPercentTextRef.current.textContent = `${pct}%`;
+      }
+      if (sliderRef.current) {
+        sliderRef.current.value = String(pct);
+      }
+      if (fsSliderRef.current) {
+        fsSliderRef.current.value = String(pct);
+      }
+    }
+  }, [manualExplode]);
 
   useEffect(() => {
     if (!jumpRequest) return;
@@ -120,7 +275,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
     } else {
       scrollToChapter(0);
     }
-  }, [jumpRequest]);
+  }, [jumpRequest, scrollToChapter]);
 
   useEffect(() => {
     let lastChapter = -1;
@@ -138,11 +293,14 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       cachedScrollable = Math.max(1, el.offsetHeight - window.innerHeight);
     };
 
-    const syncAtScrollY = (scrollY: number) => {
-      const progress = Math.max(0, Math.min(1, (scrollY - cachedTop) / cachedScrollable));
+    const applyProgress = (rawProgress: number) => {
+      const progress = Math.max(0, Math.min(1, rawProgress));
 
       if (progressBarRef.current) {
         progressBarRef.current.style.transform = `scaleX(${progress})`;
+      }
+      if (fsProgressBarRef.current) {
+        fsProgressBarRef.current.style.transform = `scaleX(${progress})`;
       }
 
       const delta = progress - prevProgressRef.current;
@@ -181,8 +339,14 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
           if (percentTextRef.current) {
             percentTextRef.current.textContent = `${pct}%`;
           }
+          if (fsPercentTextRef.current) {
+            fsPercentTextRef.current.textContent = `${pct}%`;
+          }
           if (sliderRef.current) {
             sliderRef.current.value = String(pct);
+          }
+          if (fsSliderRef.current) {
+            fsSliderRef.current.value = String(pct);
           }
         }
       }
@@ -225,11 +389,19 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       }
     };
 
+    applyProgressRef.current = applyProgress;
+
+    const syncAtScrollY = (scrollY: number) => {
+      if (isFullscreenRef.current) return;
+      const progress = Math.max(0, Math.min(1, (scrollY - cachedTop) / cachedScrollable));
+      applyProgress(progress);
+    };
+
     measureTrack();
     syncAtScrollY(window.scrollY);
 
     const controller = createSmoothScrollController({
-      isPaused: () => pausedRef.current,
+      isPaused: () => pausedRef.current || isFullscreenRef.current,
       shouldBypassTarget: (target) =>
         target instanceof HTMLElement && Boolean(target.closest('[data-orbit-zoom="true"]')),
       onScrollTick: syncAtScrollY,
@@ -244,11 +416,148 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
 
     return () => {
       if (chapterTimer) window.clearTimeout(chapterTimer);
+      applyProgressRef.current = null;
       ro.disconnect();
       controller.destroy();
       smoothScrollRef.current = null;
     };
   }, []);
+
+  // Smooth virtual wheel scroll tour & quintic chapter glide inside Full Screen 3D Studio
+  useEffect(() => {
+    if (!isFullscreen) {
+      startFsGlideRef.current = null;
+      return;
+    }
+
+    const studioEl = studioRef.current;
+    if (!studioEl) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let rafId = 0;
+    let animating = false;
+    let lastTime = performance.now();
+    let glideActive = false;
+    let glideStartP = 0;
+    let glideEndP = 0;
+    let glideStartTime = 0;
+    let glideDuration = 720;
+
+    const easeInOutQuint = (t: number) =>
+      t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+
+    const stopLoop = () => {
+      animating = false;
+      glideActive = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
+      lastTime = now;
+
+      if (glideActive) {
+        const t = Math.min(1, (now - glideStartTime) / glideDuration);
+        const eased = easeInOutQuint(t);
+        const curP = glideStartP + (glideEndP - glideStartP) * eased;
+        fsProgressRef.current = curP;
+        fsTargetProgressRef.current = curP;
+        applyProgressRef.current?.(curP);
+
+        if (t >= 1) {
+          glideActive = false;
+          animating = false;
+          rafId = 0;
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const diff = fsTargetProgressRef.current - fsProgressRef.current;
+      const alpha = 1 - Math.exp(-5.4 * dt);
+      let step = diff * alpha;
+      const maxStep = 0.18 * dt;
+      if (Math.abs(step) > maxStep) {
+        step = Math.sign(step) * maxStep;
+      }
+      fsProgressRef.current = Math.max(0, Math.min(1, fsProgressRef.current + step));
+      applyProgressRef.current?.(fsProgressRef.current);
+
+      if (Math.abs(fsTargetProgressRef.current - fsProgressRef.current) < 0.00015) {
+        fsProgressRef.current = fsTargetProgressRef.current;
+        applyProgressRef.current?.(fsProgressRef.current);
+        animating = false;
+        rafId = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const ensureLoop = () => {
+      if (animating) return;
+      animating = true;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    startFsGlideRef.current = (targetP: number) => {
+      const clamped = Math.max(0, Math.min(1, targetP));
+      if (reducedMotion.matches) {
+        stopLoop();
+        fsProgressRef.current = clamped;
+        fsTargetProgressRef.current = clamped;
+        applyProgressRef.current?.(clamped);
+        return;
+      }
+      const dist = Math.abs(clamped - fsProgressRef.current);
+      if (dist < 0.001) return;
+      glideStartP = fsProgressRef.current;
+      glideEndP = clamped;
+      glideStartTime = performance.now();
+      glideDuration = Math.min(1500, Math.max(760, 680 + dist * 780));
+      glideActive = true;
+      ensureLoop();
+    };
+
+    const onStudioWheel = (e: WheelEvent) => {
+      // When Zoom + 360° is active or user holds Ctrl/Meta, let OrbitControls handle zoom
+      if (freeOrbitRef.current || e.ctrlKey || e.metaKey || pausedRef.current) return;
+
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 32;
+      else if (e.deltaMode === 2) dy *= window.innerHeight * 0.85;
+      if (Math.abs(dy) < 0.01) return;
+
+      e.preventDefault();
+      if (glideActive) {
+        glideActive = false;
+        fsTargetProgressRef.current = fsProgressRef.current;
+      }
+
+      const scaledDy = dy * 0.78;
+      const clampedDy = Math.sign(scaledDy) * Math.min(Math.abs(scaledDy), 92);
+      const dp = clampedDy / 5200;
+      const maxLead = 0.085;
+      const nextTarget = fsTargetProgressRef.current + dp;
+      const bounded = Math.max(
+        fsProgressRef.current - maxLead,
+        Math.min(fsProgressRef.current + maxLead, nextTarget)
+      );
+      fsTargetProgressRef.current = Math.max(0, Math.min(1, bounded));
+      ensureLoop();
+    };
+
+    studioEl.addEventListener('wheel', onStudioWheel, { passive: false });
+    return () => {
+      stopLoop();
+      startFsGlideRef.current = null;
+      studioEl.removeEventListener('wheel', onStudioWheel);
+    };
+  }, [isFullscreen]);
 
   const isHero = chapter === 0;
   const isOverview = chapter === TOTAL_CHAPTERS - 1;
@@ -273,7 +582,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
     >
       <div className="sticky top-0 flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-stage)]">
         {/* Commercial Navigation Header Bar */}
-        <header className="relative z-30 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 sm:px-8">
+        <header className="relative z-30 flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 px-4 py-2.5 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
             <SensoryLogo className="h-10 w-10 shrink-0" />
             <div>
@@ -550,17 +859,37 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                 key="overview"
                 className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-4`}
               >
-                <div className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--brand-blue-text)]">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--brand-blue-text)]">
                   Complete Architecture · {HARDWARE_COMPONENTS.length} Modules
                 </div>
                 <h2 className="font-display text-2xl font-bold text-[var(--text-main)] sm:text-3xl">
-                  Open, Modular & Internally Wired
+                  Open, Modular &amp; Internally Wired
                 </h2>
                 <p className="font-sans text-sm leading-relaxed text-[var(--text-muted)]">
                   Eye-level camera in front, Pi Zero 2 W on the right temple, Li-Po 5V power +
                   touch/mic on the left connected through an internal brow-bridge wire loom, and
                   Bluetooth earbuds for clear spoken cues.
                 </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { k: 'Sensing', v: 'NoIR Cam + CSI-2' },
+                    { k: 'Compute', v: 'Pi Zero 2 W (Offline)' },
+                    { k: 'Power Bus', v: '5V Boost + Brow Loom' },
+                    { k: 'Audio & UI', v: 'TWS Buds + Touch/Mic' },
+                  ].map((item) => (
+                    <div
+                      key={item.k}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3 py-2 transition hover:border-[var(--border-accent)]"
+                    >
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
+                        {item.k}
+                      </div>
+                      <div className="mt-0.5 font-sans text-xs font-semibold text-[var(--text-main)]">
+                        {item.v}
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <div className="flex flex-wrap gap-3 pt-1">
                   <button
                     type="button"
@@ -572,21 +901,373 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                   </button>
                   <a
                     href="#capabilities"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--brand-blue-hover)]"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(8,102,255,0.24)] transition hover:bg-[var(--brand-blue-hover)]"
                   >
-                    Capabilities & Pricing ↓
+                    Capabilities &amp; Pricing ↓
                   </a>
                 </div>
               </div>
             )}
           </div>
 
-          {/* RIGHT FRAMED 360° 3D STUDIO WINDOW */}
-          <div className="relative min-h-[260px] overflow-hidden rounded-3xl border border-[var(--border-card)] bg-meta-studio bg-meta-grid shadow-inner lg:col-span-7">
-            <div className="pointer-events-none absolute left-4 top-3.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-muted)] shadow-2xs">
-              <Move3d className="h-3.5 w-3.5 text-[var(--brand-blue-text)]" />
-              <span>360° Interactive Studio · Drag to Spin</span>
-            </div>
+          {/* RIGHT FRAMED 360° 3D STUDIO WINDOW (EXPANDS SEAMLESSLY TO FULL SCREEN) */}
+          <div
+            ref={studioRef}
+            className={
+              isFullscreen
+                ? 'animate-fs-in fixed inset-0 z-50 overflow-hidden bg-meta-studio bg-meta-grid'
+                : 'relative min-h-[260px] overflow-hidden rounded-3xl border border-[var(--border-card)] bg-meta-studio bg-meta-grid shadow-inner lg:col-span-7'
+            }
+          >
+            {!isFullscreen && (
+              <>
+                <div className="pointer-events-none absolute left-4 top-3.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-muted)] shadow-2xs">
+                  <Move3d className="h-3.5 w-3.5 text-[var(--brand-blue-text)]" />
+                  <span>360° Interactive Studio · Drag to Spin</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title="Open Full Screen 3D View (Shortcut: F)"
+                  aria-label="Open Full Screen 3D View"
+                  className="absolute right-4 top-3.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-[11px] font-semibold text-[var(--text-main)] shadow-sm backdrop-blur-md transition hover:border-[var(--brand-blue)] hover:bg-[var(--bg-accent-soft)] hover:text-[var(--brand-blue-text)]"
+                >
+                  <Maximize2 className="h-3.5 w-3.5 text-[var(--brand-blue-text)]" />
+                  <span>Full Screen</span>
+                </button>
+              </>
+            )}
+
+            {isFullscreen && (
+              <>
+                {/* FULL SCREEN TOP SCROLL PROGRESS HAIRLINE */}
+                <div className="pointer-events-none absolute left-0 top-0 z-40 h-[3px] w-full bg-[var(--border-subtle)]/35">
+                  <div
+                    ref={fsProgressBarRef}
+                    className="h-full w-full origin-left bg-gradient-to-r from-[#0064E0] via-[#0866FF] to-[#00A8FF]"
+                    style={{ transform: 'scaleX(0)' }}
+                  />
+                </div>
+
+                {/* FULL SCREEN TOP HUD */}
+                <div className="animate-hud-top pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-wrap items-start justify-between gap-3 p-4 sm:p-6">
+                  <div className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)]/90 px-4 py-2.5 shadow-lg backdrop-blur-md">
+                    <SensoryLogo className="h-8 w-8 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--brand-blue-text)]">
+                          {activeSpec
+                            ? `Module ${activeSpec.stepNumber}/${String(HARDWARE_COMPONENTS.length).padStart(2, '0')} · ${activeSpec.layer}`
+                            : isOverview
+                              ? `Overview · ${HARDWARE_COMPONENTS.length} Modules`
+                              : 'Full Screen 3D Studio · Scroll to Explore'}
+                        </span>
+                      </div>
+                      <div className="truncate font-display text-sm font-bold text-[var(--text-main)] sm:text-base">
+                        {activeSpec
+                          ? activeSpec.title
+                          : isOverview
+                            ? 'Open, Modular & Internally Wired'
+                            : 'Assistive AI Smart Glasses'}
+                      </div>
+                      <div className="hidden truncate text-[11px] text-[var(--text-muted)] sm:block">
+                        {activeSpec
+                          ? activeSpec.highlight
+                          : freeOrbit
+                            ? 'Zoom + 360° mode · Scroll to zoom, drag to orbit'
+                            : 'Scroll Tour mode · Scroll smoothly to disassemble & inspect, or drag 360°'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onCycleTheme}
+                      title={`Theme: ${theme.toUpperCase()} (click to switch Auto / Light / Dark)`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/90 px-3 py-2 font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)] shadow-sm backdrop-blur-md transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)]"
+                    >
+                      {themeIcon}
+                      <span className="hidden sm:inline">{theme}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowFsCard((v) => !v)}
+                      className="hidden items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/90 px-3.5 py-2 text-xs font-semibold text-[var(--text-main)] shadow-sm backdrop-blur-md transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)] lg:inline-flex"
+                    >
+                      <span>{showFsCard ? 'Hide Specs' : 'Show Specs'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAutoRotate((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold shadow-sm backdrop-blur-md transition ${
+                        autoRotate
+                          ? 'border-[var(--brand-blue)] bg-[var(--brand-blue)] text-white'
+                          : 'border-[var(--border-card)] bg-[var(--bg-surface)]/90 text-[var(--text-main)] hover:border-[var(--brand-blue)]'
+                      }`}
+                    >
+                      <RotateCw className={`h-3.5 w-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
+                      <span>{autoRotate ? 'Spinning 360°' : 'Auto Spin'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoRotate(false);
+                        setFreeOrbit(false);
+                        setResetNonce((n) => n + 1);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/90 px-3.5 py-2 text-xs font-semibold text-[var(--brand-blue-text)] shadow-sm backdrop-blur-md transition hover:bg-[var(--bg-accent-soft)]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Center</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      aria-label="Exit Full Screen 3D View"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/95 px-4 py-2 text-xs font-semibold text-[var(--text-main)] shadow-md backdrop-blur-md transition hover:border-rose-400/60 hover:text-rose-500"
+                    >
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      <span>Exit Full Screen</span>
+                      <span className="hidden rounded bg-[var(--bg-pill)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] sm:inline">
+                        Esc
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* FULL SCREEN COMPACT FLOATING SPEC PANEL */}
+                {showFsCard && activeSpec && (
+                  <div
+                    key={`fs-${activeSpec.id}`}
+                    className={`${
+                      scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'
+                    } pointer-events-auto absolute left-6 top-28 z-30 hidden w-80 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)]/88 p-4 shadow-xl backdrop-blur-md lg:block`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                        style={{
+                          backgroundColor: `${activeSpec.accentColor}22`,
+                          color: activeSpec.accentColor,
+                        }}
+                      >
+                        <ComponentIcon id={activeSpec.id} className="h-3 w-3" />
+                        {activeSpec.layer}
+                      </span>
+                      {activeSpec.costRs > 0 && (
+                        <span className="rounded-full bg-[var(--bg-green-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--text-green)]">
+                          ₹{activeSpec.costRs.toLocaleString('en-IN')}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 font-sans text-xs leading-relaxed text-[var(--text-muted)]">
+                      {activeSpec.description}
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-1.5">
+                      {activeSpec.specs.slice(0, 4).map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)]/80 px-2.5 py-1.5"
+                        >
+                          <div className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
+                            {item.label}
+                          </div>
+                          <div className="truncate font-sans text-[11px] font-semibold text-[var(--text-main)]">
+                            {item.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => scrollToChapter(activeIndex)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] transition hover:text-[var(--brand-blue-text)]"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        {activeIndex === 0 ? 'Assemble' : 'Prev'}
+                      </button>
+                      <span className="font-mono text-[10px] text-[var(--text-subtle)]">
+                        Scroll or ↑↓
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => scrollToChapter(activeIndex + 2)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue)] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[var(--brand-blue-hover)]"
+                      >
+                        {activeIndex < HARDWARE_COMPONENTS.length - 1 ? 'Next' : 'Overview'}
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* FULL SCREEN BOTTOM FLOATING DOCK */}
+                <div className="animate-hud-bottom pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2.5 p-4 sm:p-5">
+                  <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)]/90 px-3 py-2 shadow-lg backdrop-blur-md">
+                    <button
+                      type="button"
+                      onClick={() => scrollToChapter(0)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                        isHero
+                          ? 'bg-[var(--brand-blue)] text-white shadow-xs'
+                          : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                      }`}
+                    >
+                      Assembled
+                    </button>
+                    {HARDWARE_COMPONENTS.map((comp, idx) => {
+                      const isSel = activeIndex === idx;
+                      return (
+                        <button
+                          key={comp.id}
+                          type="button"
+                          onClick={() => {
+                            setFreeOrbit(false);
+                            scrollToChapter(idx + 1);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                            isSel
+                              ? 'bg-[var(--brand-blue)] text-white shadow-xs'
+                              : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                          }`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: isSel ? '#FFFFFF' : comp.accentColor }}
+                          />
+                          <span>{comp.stepNumber}</span>
+                          <span className="hidden md:inline">
+                            {comp.id === 'frame'
+                              ? 'Frame'
+                              : comp.id === 'camera'
+                                ? 'Camera'
+                                : comp.id === 'ribbon'
+                                  ? 'Ribbon'
+                                  : comp.id === 'pi'
+                                    ? 'Pi Zero'
+                                    : comp.id === 'touch_mic'
+                                      ? 'Touch/Mic'
+                                      : comp.id === 'battery'
+                                        ? 'Battery'
+                                        : comp.id === 'wiring'
+                                          ? 'Wire Loom'
+                                          : 'Earbuds'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => scrollToChapter(TOTAL_CHAPTERS - 1)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                        isOverview
+                          ? 'bg-[var(--brand-blue)] text-white shadow-xs'
+                          : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                      }`}
+                    >
+                      Overview
+                    </button>
+                  </div>
+
+                  <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)]/92 px-4 py-2 text-xs shadow-xl backdrop-blur-md sm:gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Explode
+                      </span>
+                      <input
+                        ref={fsSliderRef}
+                        type="range"
+                        min={0}
+                        max={100}
+                        defaultValue={0}
+                        onChange={(e) => setManualExplode(Number(e.target.value) / 100)}
+                        aria-label="Full screen disassembly slider"
+                        className="h-1.5 w-24 cursor-pointer accent-[#0866FF] sm:w-32"
+                      />
+                      <span
+                        ref={fsPercentTextRef}
+                        className="w-8 font-mono text-[11px] font-bold text-[var(--brand-blue-text)]"
+                      >
+                        0%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setManualExplode(explodeRef.current > 0.5 ? 0 : 1)}
+                        className="rounded-full bg-[var(--bg-pill)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-main)] transition hover:bg-[var(--bg-accent-soft)] hover:text-[var(--brand-blue-text)]"
+                      >
+                        {manualExplode === 1 ? '0%' : '100%'}
+                      </button>
+                      {manualExplode !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setManualExplode(null)}
+                          className="rounded-full bg-[var(--bg-accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--brand-blue-text)]"
+                        >
+                          Sync
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="hidden h-4 w-px bg-[var(--border-subtle)] md:block" />
+
+                    <div className="hidden items-center gap-1.5 md:flex">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Trace:
+                      </span>
+                      {(
+                        [
+                          { id: 'power', label: 'Power', icon: <BatteryCharging className="h-3 w-3" /> },
+                          { id: 'ocr', label: 'OCR', icon: <Aperture className="h-3 w-3" /> },
+                          { id: 'detect', label: 'Detect', icon: <Zap className="h-3 w-3" /> },
+                          { id: 'translate', label: 'Touch/Mic', icon: <Hand className="h-3 w-3" /> },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPipelineMode((prev) => (prev === m.id ? 'idle' : m.id))}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                            pipelineMode === m.id
+                              ? 'bg-[var(--brand-blue)] text-white shadow-xs'
+                              : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+                          }`}
+                        >
+                          {m.icon}
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="hidden h-4 w-px bg-[var(--border-subtle)] sm:block" />
+
+                    <button
+                      type="button"
+                      onClick={() => setFreeOrbit((v) => !v)}
+                      title={
+                        freeOrbit
+                          ? 'Switch wheel back to Smooth Scroll Tour'
+                          : 'Switch wheel to Camera Zoom + Free 360°'
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                        freeOrbit
+                          ? 'bg-[var(--bg-green-soft)] text-[var(--text-green)] ring-1 ring-emerald-500/40'
+                          : 'bg-[var(--bg-accent-soft)] text-[var(--brand-blue-text)] ring-1 ring-[#0866FF]/30'
+                      }`}
+                    >
+                      {freeOrbit ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                      {freeOrbit ? 'Zoom + 360°' : 'Scroll Tour'}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             <Suspense
               fallback={
@@ -606,7 +1287,12 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                 resetNonce={resetNonce}
                 pipelineMode={pipelineMode}
                 paused={paused}
-                onSelectComponent={(idx) => scrollToChapter(idx + 1)}
+                autoRotate={autoRotate}
+                isFullscreen={isFullscreen}
+                onSelectComponent={(idx) => {
+                  setAutoRotate(false);
+                  scrollToChapter(idx + 1);
+                }}
               />
             </Suspense>
           </div>
@@ -618,15 +1304,22 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             <div className="flex items-center gap-1.5">
               {Array.from({ length: TOTAL_CHAPTERS }).map((_, idx) => {
                 const isCur = chapter === idx;
+                const stageLabel =
+                  idx === 0
+                    ? 'Assembled Hero'
+                    : idx === TOTAL_CHAPTERS - 1
+                      ? 'Full Overview'
+                      : `${HARDWARE_COMPONENTS[idx - 1].stepNumber} · ${HARDWARE_COMPONENTS[idx - 1].title}`;
                 return (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => scrollToChapter(idx)}
-                    aria-label={`Jump to stage ${idx}`}
+                    title={stageLabel}
+                    aria-label={`Jump to ${stageLabel}`}
                     className={`h-2 rounded-full transition-all duration-300 ${
                       isCur
-                        ? 'w-6 bg-[var(--brand-blue)]'
+                        ? 'w-6 bg-[var(--brand-blue)] shadow-[0_0_10px_rgba(8,102,255,0.4)]'
                         : 'w-2 bg-[var(--border-card)] hover:bg-[var(--text-subtle)]'
                     }`}
                   />
@@ -716,6 +1409,16 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             >
               <RotateCcw className="h-3 w-3" />
               Center
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title="Open Full Screen 3D View (Shortcut: F)"
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue)] px-3 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-[var(--brand-blue-hover)]"
+            >
+              <Maximize2 className="h-3 w-3" />
+              Full Screen
             </button>
           </div>
         </div>

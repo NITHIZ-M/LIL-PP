@@ -112,6 +112,12 @@
 
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 24px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 2px;
   }
 
   body {
@@ -135,9 +141,11 @@
 }
 
 .bg-meta-studio {
-  background:
+  background-color: var(--studio-mid);
+  background-image:
     radial-gradient(circle at 65% 45%, var(--studio-glow), transparent 68%),
     linear-gradient(180deg, var(--studio-top) 0%, var(--studio-mid) 58%, var(--studio-bot) 100%);
+  transition: background-color 0.25s ease;
 }
 
 .bg-meta-grid {
@@ -145,6 +153,20 @@
     linear-gradient(to right, var(--studio-grid) 1px, transparent 1px),
     linear-gradient(to bottom, var(--studio-grid) 1px, transparent 1px);
   background-size: 52px 52px;
+}
+
+.bg-meta-studio.bg-meta-grid {
+  background-color: var(--studio-mid);
+  background-image:
+    linear-gradient(to right, var(--studio-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--studio-grid) 1px, transparent 1px),
+    radial-gradient(circle at 65% 45%, var(--studio-glow), transparent 68%),
+    linear-gradient(180deg, var(--studio-top) 0%, var(--studio-mid) 58%, var(--studio-bot) 100%);
+  background-size: 52px 52px, 52px 52px, 100% 100%, 100% 100%;
+}
+
+:fullscreen::backdrop {
+  background: var(--studio-bot);
 }
 
 @keyframes cardGlideFromBottom {
@@ -180,6 +202,39 @@
   }
 }
 
+@keyframes fsStudioIn {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes hudSlideDown {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hudSlideUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 .animate-card-in {
   animation: cardGlideFromBottom 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -196,6 +251,18 @@
   animation: drawerSlideIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-fs-in {
+  animation: fsStudioIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hud-top {
+  animation: hudSlideDown 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hud-bottom {
+  animation: hudSlideUp 0.44s 0.04s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -206,11 +273,11 @@
 
 .reveal-block {
   opacity: 0;
-  transform: translate3d(0, 24px, 0);
+  transform: translate3d(0, 22px, 0);
   will-change: transform, opacity;
   transition:
-    opacity 0.72s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 0.78s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .reveal-block.is-visible {
@@ -225,7 +292,10 @@
   .animate-card-in,
   .animate-card-down,
   .animate-card-up,
-  .animate-drawer-in {
+  .animate-drawer-in,
+  .animate-fs-in,
+  .animate-hud-top,
+  .animate-hud-bottom {
     animation: none;
   }
   .reveal-block {

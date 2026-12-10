@@ -162,11 +162,11 @@ export function createSmoothScrollController(options: {
       return;
     }
 
-    // Exponentially damped smooth wheel glide with max-speed clamping to prevent fast-scroll wobble
+    // Exponentially damped smooth wheel glide with slower, weighted speed cap
     const diff = targetY - currentY;
-    const alpha = 1 - Math.exp(-9.0 * dt);
+    const alpha = 1 - Math.exp(-5.6 * dt);
     let step = diff * alpha;
-    const maxWheelStep = 1400 * dt;
+    const maxWheelStep = 640 * dt;
     if (Math.abs(step) > maxWheelStep) {
       step = Math.sign(step) * maxWheelStep;
     }
@@ -213,10 +213,11 @@ export function createSmoothScrollController(options: {
       targetY = window.scrollY;
     }
 
-    // Clamp single wheel impulse & buffered lookahead so rapid flicks cannot skip 3D chapters
-    const clampedDy = Math.sign(dy) * Math.min(Math.abs(dy), 140);
+    // Scale & clamp single wheel impulse and lookahead for calm, unhurried 3D transitions
+    const scaledDy = dy * 0.78;
+    const clampedDy = Math.sign(scaledDy) * Math.min(Math.abs(scaledDy), 92);
     const nextTarget = targetY + clampedDy;
-    const maxLookahead = 400;
+    const maxLookahead = 260;
     const boundedTarget = Math.max(
       currentY - maxLookahead,
       Math.min(currentY + maxLookahead, nextTarget)
@@ -299,7 +300,7 @@ export function createSmoothScrollController(options: {
     glideStartY = startY;
     glideEndY = clamped;
     glideStartTime = performance.now();
-    glideDuration = Math.min(1100, Math.max(520, 440 + Math.sqrt(distance) * 9));
+    glideDuration = Math.min(1650, Math.max(820, 700 + Math.sqrt(distance) * 13));
     glideActive = true;
     ensureLoop();
   };
