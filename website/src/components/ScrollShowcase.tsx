@@ -88,6 +88,17 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
   const [autoRotate, setAutoRotate] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const [pipelineMode, setPipelineMode] = useState<ActivePipelineMode>('idle');
+  const [trackHeightVh, setTrackHeightVh] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 1024 ? 250 : 340
+  );
+
+  useEffect(() => {
+    const syncTrackHeight = () => {
+      setTrackHeightVh(window.innerWidth < 1024 ? 250 : 340);
+    };
+    window.addEventListener('resize', syncTrackHeight, { passive: true });
+    return () => window.removeEventListener('resize', syncTrackHeight);
+  }, []);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -578,7 +589,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
       id="showcase"
       ref={trackRef}
       className="relative w-full bg-[var(--bg-stage)]"
-      style={{ height: `${Math.min(580, TOTAL_CHAPTERS * 58)}vh` }}
+      style={{ height: `${trackHeightVh}vh` }}
     >
       <div className="sticky top-0 flex h-[100dvh] w-full max-w-full min-w-0 flex-col overflow-hidden bg-[var(--bg-stage)]">
         {/* Commercial Navigation Header Bar */}
@@ -677,14 +688,14 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
         </header>
 
         {/* PHYSICALLY SEPARATED DUAL-PANEL WORKSPACE */}
-        <div className="grid min-h-0 flex-1 min-w-0 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(215px,43%)] gap-2.5 p-2.5 sm:gap-4 sm:p-4 lg:grid-cols-12 lg:grid-rows-1 lg:gap-5 lg:p-5">
+        <div className="grid min-h-0 flex-1 min-w-0 grid-cols-1 grid-rows-[auto_minmax(250px,1fr)] gap-2 p-2 sm:gap-4 sm:p-4 lg:grid-cols-12 lg:grid-rows-1 lg:gap-5 lg:p-5">
           {/* LEFT DEDICATED PRODUCT PANEL */}
-          <div className="no-scrollbar flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-4 shadow-sm sm:rounded-3xl sm:p-7 lg:col-span-5">
-            <div className="my-auto w-full min-w-0">
+          <div className="no-scrollbar flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-3.5 shadow-sm sm:rounded-3xl sm:p-7 lg:col-span-5">
+            <div className="w-full min-w-0 lg:my-auto">
             {isHero && (
               <div
                 key="hero"
-                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-2.5 sm:space-y-4`}
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-2 sm:space-y-4`}
               >
                 <div className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--brand-blue-text)] sm:gap-2 sm:px-3.5 sm:py-1 sm:text-[11px]">
                   <Sparkles className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
@@ -693,37 +704,37 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                   </span>
                 </div>
 
-                <h1 className="font-display text-[1.6rem] font-extrabold leading-[1.08] tracking-tight text-[var(--text-main)] sm:text-4xl xl:text-[2.95rem]">
+                <h1 className="font-display text-[1.45rem] font-extrabold leading-[1.08] tracking-tight text-[var(--text-main)] sm:text-4xl xl:text-[2.95rem]">
                   Sight Turned into{' '}
                   <span className="bg-gradient-to-r from-[#0064E0] via-[#0866FF] to-[#00A8FF] bg-clip-text text-transparent">
                     Spoken Clarity.
                   </span>
                 </h1>
 
-                <p className="font-sans text-xs leading-relaxed text-[var(--text-muted)] sm:text-[15px]">
+                <p className="font-sans text-xs leading-snug text-[var(--text-muted)] sm:text-[15px] sm:leading-relaxed">
                   <span className="font-semibold text-[var(--text-main)]">
                     Offline edge-AI smart glasses
                   </span>{' '}
                   combining a{' '}
-                  <span className="rounded bg-[var(--bg-green-soft)] px-1.5 py-0.5 font-semibold text-[var(--text-green)]">
+                  <span className="rounded bg-[var(--bg-green-soft)] px-1 py-0.5 font-semibold text-[var(--text-green)]">
                     Pi Zero 2 W
                   </span>
                   , front{' '}
-                  <span className="rounded bg-[var(--bg-amber-soft)] px-1.5 py-0.5 font-semibold text-[var(--text-amber)]">
+                  <span className="rounded bg-[var(--bg-amber-soft)] px-1 py-0.5 font-semibold text-[var(--text-amber)]">
                     NoIR Camera
                   </span>
-                  , silent{' '}
-                  <span className="rounded bg-[var(--bg-accent-soft)] px-1.5 py-0.5 font-semibold text-[var(--brand-blue-text)]">
+                  ,{' '}
+                  <span className="rounded bg-[var(--bg-accent-soft)] px-1 py-0.5 font-semibold text-[var(--brand-blue-text)]">
                     Touch & Mic
                   </span>
                   , and{' '}
-                  <span className="rounded bg-[var(--bg-accent-soft)] px-1.5 py-0.5 font-semibold text-[var(--brand-blue-text)]">
+                  <span className="rounded bg-[var(--bg-accent-soft)] px-1 py-0.5 font-semibold text-[var(--brand-blue-text)]">
                     Wireless Earbuds
                   </span>
                   .
                 </p>
 
-                <div className="flex flex-wrap gap-1.5 sm:gap-2">
+                <div className="hidden flex-wrap gap-2 sm:flex">
                   {[
                     { id: 'camera', label: 'Camera' },
                     { id: 'pi', label: 'Pi Zero 2 W' },
@@ -740,10 +751,10 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                         if (compIdx >= 0) scrollToChapter(compIdx + 1);
                         else scrollToChapter(idx + 1);
                       }}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:bg-[var(--bg-accent-soft)] hover:text-[var(--brand-blue-text)] sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:bg-[var(--bg-accent-soft)] hover:text-[var(--brand-blue-text)]"
                     >
                       <span className="text-[var(--brand-blue-text)]">
-                        <ComponentIcon id={chip.id} className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                        <ComponentIcon id={chip.id} className="h-3.5 w-3.5" />
                       </span>
                       {chip.label}
                     </button>
@@ -754,16 +765,16 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                   <button
                     type="button"
                     onClick={() => scrollToChapter(1)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-4 py-2 font-sans text-xs font-semibold text-white shadow-[0_8px_24px_rgba(8,102,255,0.28)] transition hover:bg-[var(--brand-blue-hover)] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-3.5 py-1.5 font-sans text-xs font-semibold text-white shadow-[0_8px_24px_rgba(8,102,255,0.28)] transition hover:bg-[var(--brand-blue-hover)] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
                   >
                     Explore Hardware
                     <ChevronDown className="h-3.5 w-3.5 animate-bounce sm:h-4 sm:w-4" />
                   </button>
                   <a
                     href="#contact"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-4 py-2 font-sans text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-1.5 font-sans text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)] sm:gap-2 sm:px-5 sm:py-2.5 sm:text-sm"
                   >
-                    Contact Us
+                    Get in Touch
                   </a>
                 </div>
               </div>
@@ -772,71 +783,93 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             {activeSpec && (
               <div
                 key={activeSpec.id}
-                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-3`}
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-2 sm:space-y-3`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <span
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider"
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[11px]"
                       style={{
                         backgroundColor: `${activeSpec.accentColor}22`,
                         color: activeSpec.accentColor,
                       }}
                     >
-                      <ComponentIcon id={activeSpec.id} className="h-3.5 w-3.5" />
-                      {activeSpec.id === 'touch_mic' && <Fingerprint className="h-3.5 w-3.5" />}
+                      <ComponentIcon id={activeSpec.id} className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                      {activeSpec.id === 'touch_mic' && (
+                        <Fingerprint className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                      )}
                       {activeSpec.layer}
                     </span>
-                    <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                    <span className="font-mono text-[11px] font-semibold text-[var(--text-subtle)] sm:text-xs">
                       {activeSpec.stepNumber} / {String(HARDWARE_COMPONENTS.length).padStart(2, '0')}
                     </span>
                   </div>
-                  {activeSpec.costRs > 0 && (
-                    <span className="rounded-full bg-[var(--bg-green-soft)] px-2.5 py-0.5 font-mono text-xs font-bold text-[var(--text-green)]">
-                      ₹{activeSpec.costRs.toLocaleString('en-IN')}
-                    </span>
-                  )}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {activeSpec.costRs > 0 && (
+                      <span className="rounded-full bg-[var(--bg-green-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--text-green)] sm:px-2.5 sm:text-xs">
+                        ₹{activeSpec.costRs.toLocaleString('en-IN')}
+                      </span>
+                    )}
+                    <div className="flex items-center gap-1 sm:hidden">
+                      <button
+                        type="button"
+                        onClick={() => scrollToChapter(activeIndex)}
+                        aria-label="Previous hardware part"
+                        className="rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-1 text-[var(--text-main)]"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollToChapter(activeIndex + 2)}
+                        aria-label="Next hardware part"
+                        className="rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-1 text-[var(--text-main)]"
+                      >
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div>
-                  <h2 className="font-display text-2xl font-bold leading-tight text-[var(--text-main)]">
+                  <h2 className="font-display text-lg font-bold leading-tight text-[var(--text-main)] sm:text-2xl">
                     {activeSpec.title}
                   </h2>
-                  <p className="font-sans text-xs font-semibold text-[var(--brand-blue-text)]">
+                  <p className="hidden font-sans text-xs font-semibold text-[var(--brand-blue-text)] sm:block">
                     {activeSpec.subtitle}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-[var(--border-accent)] bg-[var(--bg-info-soft)] px-3 py-2 text-xs font-semibold text-[var(--brand-blue-text)]">
+                <div className="rounded-xl border border-[var(--border-accent)] bg-[var(--bg-info-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--brand-blue-text)] sm:px-3 sm:py-2 sm:text-xs">
                   ★ {activeSpec.highlight}
                 </div>
 
-                <p className="font-sans text-sm leading-relaxed text-[var(--text-muted)]">
+                <p className="hidden font-sans text-sm leading-relaxed text-[var(--text-muted)] sm:block">
                   {activeSpec.description}
                 </p>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                   {activeSpec.specs.map((item) => (
                     <div
                       key={item.label}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3 py-2"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-2.5 py-1.5 sm:px-3 sm:py-2"
                     >
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
+                      <div className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[var(--text-subtle)] sm:text-[10px]">
                         {item.label}
                       </div>
-                      <div className="mt-0.5 font-sans text-xs font-semibold text-[var(--text-main)]">
+                      <div className="mt-0.5 truncate font-sans text-[11px] font-semibold text-[var(--text-main)] sm:whitespace-normal sm:text-xs">
                         {item.value}
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="text-xs italic text-[var(--text-muted)]">
+                <div className="hidden text-xs italic text-[var(--text-muted)] lg:block">
                   <span className="not-italic font-bold text-[var(--text-main)]">Design Note: </span>
                   {activeSpec.paperNote}
                 </div>
 
-                <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
+                <div className="hidden items-center justify-between border-t border-[var(--border-subtle)] pt-3 sm:flex">
                   <button
                     type="button"
                     onClick={() => scrollToChapter(activeIndex)}
@@ -860,20 +893,20 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             {isOverview && (
               <div
                 key="overview"
-                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-4`}
+                className={`${scrollDir === 'down' ? 'animate-card-down' : 'animate-card-up'} space-y-2.5 sm:space-y-4`}
               >
-                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--brand-blue-text)]">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--brand-blue-text)] sm:px-3 sm:py-1 sm:text-[11px]">
                   Complete Architecture · {HARDWARE_COMPONENTS.length} Modules
                 </div>
-                <h2 className="font-display text-2xl font-bold text-[var(--text-main)] sm:text-3xl">
+                <h2 className="font-display text-lg font-bold text-[var(--text-main)] sm:text-3xl">
                   Open, Modular &amp; Internally Wired
                 </h2>
-                <p className="font-sans text-sm leading-relaxed text-[var(--text-muted)]">
+                <p className="hidden font-sans text-sm leading-relaxed text-[var(--text-muted)] sm:block">
                   Eye-level camera in front, Pi Zero 2 W on the right temple, Li-Po 5V power +
                   touch/mic on the left connected through an internal brow-bridge wire loom, and
                   Bluetooth earbuds for clear spoken cues.
                 </p>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                   {[
                     { k: 'Sensing', v: 'NoIR Cam + CSI-2' },
                     { k: 'Compute', v: 'Pi Zero 2 W (Offline)' },
@@ -882,31 +915,31 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                   ].map((item) => (
                     <div
                       key={item.k}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-3 py-2 transition hover:border-[var(--border-accent)]"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] px-2.5 py-1.5 transition hover:border-[var(--border-accent)] sm:px-3 sm:py-2"
                     >
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
+                      <div className="font-mono text-[9px] font-semibold uppercase tracking-wider text-[var(--text-subtle)] sm:text-[10px]">
                         {item.k}
                       </div>
-                      <div className="mt-0.5 font-sans text-xs font-semibold text-[var(--text-main)]">
+                      <div className="mt-0.5 truncate font-sans text-[11px] font-semibold text-[var(--text-main)] sm:text-xs">
                         {item.v}
                       </div>
                     </div>
                   ))}
                 </div>
-                <div className="flex flex-wrap gap-3 pt-1">
+                <div className="flex flex-wrap gap-2 pt-0.5 sm:gap-3 sm:pt-1">
                   <button
                     type="button"
                     onClick={() => scrollToChapter(0)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)] sm:px-4 sm:py-2"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reassemble
                   </button>
                   <a
                     href="#capabilities"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(8,102,255,0.24)] transition hover:bg-[var(--brand-blue-hover)]"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(8,102,255,0.24)] transition hover:bg-[var(--brand-blue-hover)] sm:px-4 sm:py-2"
                   >
-                    Capabilities &amp; Pricing ↓
+                    Pricing &amp; Contact ↓
                   </a>
                 </div>
               </div>
@@ -920,16 +953,31 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
             className={
               isFullscreen
                 ? 'animate-fs-in fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-meta-studio bg-meta-grid'
-                : 'relative min-h-[210px] min-w-0 overflow-hidden rounded-2xl border border-[var(--border-card)] bg-meta-studio bg-meta-grid shadow-inner sm:rounded-3xl lg:col-span-7'
+                : 'relative min-h-[250px] min-w-0 overflow-hidden rounded-2xl border border-[var(--border-card)] bg-meta-studio bg-meta-grid shadow-inner sm:rounded-3xl lg:col-span-7'
             }
           >
             {!isFullscreen && (
               <>
-                <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text-muted)] shadow-2xs sm:left-4 sm:top-3.5 sm:px-3 sm:text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setFreeOrbit((v) => !v)}
+                  title={
+                    freeOrbit
+                      ? 'Switch back to Scroll Page touch mode'
+                      : 'Enable free 360° finger drag & pinch zoom'
+                  }
+                  className={`absolute left-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold shadow-2xs transition sm:left-4 sm:top-3.5 sm:px-3 sm:text-[11px] ${
+                    freeOrbit
+                      ? 'border-emerald-500/40 bg-[var(--bg-green-soft)] text-[var(--text-green)]'
+                      : 'border-[var(--border-card)] bg-[var(--bg-surface)]/95 text-[var(--text-muted)] hover:border-[var(--brand-blue)] hover:text-[var(--text-main)]'
+                  }`}
+                >
                   <Move3d className="h-3 w-3 text-[var(--brand-blue-text)] sm:h-3.5 sm:w-3.5" />
-                  <span className="sm:hidden">360° Drag</span>
+                  <span className="sm:hidden">
+                    {freeOrbit ? '360° Spin Active' : 'Scroll Page · Tap 360°'}
+                  </span>
                   <span className="hidden sm:inline">360° Interactive Studio · Drag to Spin</span>
-                </div>
+                </button>
 
                 <button
                   type="button"
@@ -1333,9 +1381,33 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
         </div>
 
         {/* BOTTOM CONTROL BAR */}
-        <div className="z-30 flex w-full min-w-0 shrink-0 items-center justify-center border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 sm:px-4 sm:py-2.5">
+        <div className="z-30 flex w-full min-w-0 shrink-0 items-center justify-center border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 sm:px-4 sm:py-2.5">
           <div className="flex w-full max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[11px] sm:w-auto sm:gap-3 sm:text-xs">
-            <div className="flex items-center gap-1 sm:gap-1.5">
+            <div className="flex items-center gap-1 sm:hidden">
+              <button
+                type="button"
+                onClick={() => scrollToChapter(Math.max(0, chapter - 1))}
+                disabled={chapter === 0}
+                aria-label="Previous stage"
+                className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-1 text-[var(--text-main)] disabled:opacity-40"
+              >
+                <ChevronUp className="h-3 w-3" />
+              </button>
+              <span className="min-w-[38px] text-center font-mono text-[10px] font-bold text-[var(--text-main)]">
+                {String(chapter + 1).padStart(2, '0')}/{TOTAL_CHAPTERS}
+              </span>
+              <button
+                type="button"
+                onClick={() => scrollToChapter(Math.min(TOTAL_CHAPTERS - 1, chapter + 1))}
+                disabled={chapter >= TOTAL_CHAPTERS - 1}
+                aria-label="Next stage"
+                className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] p-1 text-[var(--text-main)] disabled:opacity-40"
+              >
+                <ChevronDown className="h-3 w-3" />
+              </button>
+            </div>
+
+            <div className="hidden items-center gap-1.5 sm:flex">
               {Array.from({ length: TOTAL_CHAPTERS }).map((_, idx) => {
                 const isCur = chapter === idx;
                 const stageLabel =
@@ -1353,7 +1425,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                     aria-label={`Jump to ${stageLabel}`}
                     className={`h-2 rounded-full transition-all duration-300 ${
                       isCur
-                        ? 'w-5 bg-[var(--brand-blue)] shadow-[0_0_10px_rgba(8,102,255,0.4)] sm:w-6'
+                        ? 'w-6 bg-[var(--brand-blue)] shadow-[0_0_10px_rgba(8,102,255,0.4)]'
                         : 'w-2 bg-[var(--border-card)] hover:bg-[var(--text-subtle)]'
                     }`}
                   />
@@ -1375,7 +1447,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                 defaultValue={0}
                 onChange={(e) => setManualExplode(Number(e.target.value) / 100)}
                 aria-label="Manual disassembly slider"
-                className="h-1.5 w-16 cursor-pointer accent-[#0866FF] sm:w-28"
+                className="h-1.5 w-14 cursor-pointer accent-[#0866FF] sm:w-28"
               />
               {manualExplode !== null && (
                 <button
@@ -1387,6 +1459,37 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                 </button>
               )}
             </div>
+
+            <div className="hidden h-4 w-px bg-[var(--border-subtle)] sm:block" />
+
+            <button
+              type="button"
+              onClick={() => setFreeOrbit((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition sm:gap-1.5 sm:px-3 sm:text-[11px] ${
+                freeOrbit
+                  ? 'bg-[var(--bg-green-soft)] text-[var(--text-green)] ring-1 ring-emerald-500/40'
+                  : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+              }`}
+            >
+              {freeOrbit ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+              <span className="sm:hidden">{freeOrbit ? '360° Free' : 'Spin 360°'}</span>
+              <span className="hidden sm:inline">
+                {freeOrbit ? 'Zoom + 360° ON' : '360° Drag ON'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFreeOrbit(false);
+                setResetNonce((n) => n + 1);
+              }}
+              aria-label="Center 3D view"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-2 py-1 text-[10px] font-semibold text-[var(--brand-blue-text)] transition hover:bg-[var(--bg-accent-soft)] sm:px-2.5 sm:text-[11px]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span className="hidden sm:inline">Center</span>
+            </button>
 
             <div className="hidden h-4 w-px bg-[var(--border-subtle)] md:block" />
 
@@ -1418,38 +1521,11 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
               ))}
             </div>
 
-            <div className="hidden h-4 w-px bg-[var(--border-subtle)] sm:block" />
-
-            <button
-              type="button"
-              onClick={() => setFreeOrbit((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition sm:gap-1.5 sm:px-3 sm:text-[11px] ${
-                freeOrbit
-                  ? 'bg-[var(--bg-green-soft)] text-[var(--text-green)] ring-1 ring-emerald-500/40'
-                  : 'bg-[var(--bg-pill)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
-              }`}
-            >
-              {freeOrbit ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-              {freeOrbit ? 'Zoom + 360° ON' : '360° Drag ON'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setFreeOrbit(false);
-                setResetNonce((n) => n + 1);
-              }}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-2.5 py-1 text-[10px] font-semibold text-[var(--brand-blue-text)] transition hover:bg-[var(--bg-accent-soft)] sm:text-[11px]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Center
-            </button>
-
             <button
               type="button"
               onClick={toggleFullscreen}
               title="Open Full Screen 3D View (Shortcut: F)"
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue)] px-2.5 py-1 text-[10px] font-semibold text-white shadow-xs transition hover:bg-[var(--brand-blue-hover)] sm:px-3 sm:text-[11px]"
+              className="hidden items-center gap-1 rounded-full bg-[var(--brand-blue)] px-3 py-1 text-[11px] font-semibold text-white shadow-xs transition hover:bg-[var(--brand-blue-hover)] lg:inline-flex"
             >
               <Maximize2 className="h-3 w-3" />
               Full Screen

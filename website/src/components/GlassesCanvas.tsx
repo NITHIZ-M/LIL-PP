@@ -31,8 +31,7 @@ interface GlassesCanvasProps {
   onSelectComponent: (index: number) => void;
 }
 
-function createContactShadowTexture(): THREE.CanvasTexture {
-  const size = 256;
+function createContactShadowTexture(size = 256): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -52,12 +51,16 @@ function makeCanvasTexture(
   w: number,
   h: number,
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
-  srgb = true
+  srgb = true,
+  scale = 1
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.max(32, Math.round(w * scale));
+  canvas.height = Math.max(32, Math.round(h * scale));
   const ctx = canvas.getContext('2d')!;
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
   draw(ctx, w, h);
   const tex = new THREE.CanvasTexture(canvas);
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
@@ -65,7 +68,7 @@ function makeCanvasTexture(
   return tex;
 }
 
-function buildRealisticTextureSet() {
+function buildRealisticTextureSet(texScale = 1) {
   const acetateRough = makeCanvasTexture(
     256,
     256,
@@ -77,7 +80,8 @@ function buildRealisticTextureSet() {
         ctx.fillRect(Math.random() * w, Math.random() * h, 18, 1);
       }
     },
-    false
+    false,
+    texScale
   );
 
   const brushedRough = makeCanvasTexture(
@@ -92,7 +96,8 @@ function buildRealisticTextureSet() {
         ctx.fillRect(0, y, w, 1);
       }
     },
-    false
+    false,
+    texScale
   );
 
   const piPcb = makeCanvasTexture(1024, 512, (ctx, w, h) => {
@@ -328,12 +333,19 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     };
     applySphericalCamera(curAzimuth, curElevation, curRadius, currentTarget);
 
+    const devMem =
+      typeof navigator !== 'undefined' && 'deviceMemory' in navigator
+        ? Number((navigator as Navigator & { deviceMemory?: number }).deviceMemory)
+        : 8;
+    const isConstrainedMobile = window.innerWidth < 768 || (Number.isFinite(devMem) && devMem <= 4);
+    const texScale = isConstrainedMobile ? 0.5 : 1;
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isConstrainedMobile || window.devicePixelRatio < 2,
       alpha: true,
-      powerPreference: 'high-performance',
+      powerPreference: isConstrainedMobile ? 'default' : 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isConstrainedMobile ? 1.2 : 1.5));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.16;
@@ -358,7 +370,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     metaRimLight.position.set(0, 4, -5);
     scene.add(metaRimLight);
 
-    const shadowTex = createContactShadowTexture();
+    const shadowTex = createContactShadowTexture(isConstrainedMobile ? 128 : 256);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
@@ -457,7 +469,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
 
     const parts: PartRecord[] = [];
     let cachedMeshes: THREE.Mesh[] = [];
-    const textures = buildRealisticTextureSet();
+    const textures = buildRealisticTextureSet(texScale);
 
     // Animated power/signal pulse orbs traveling along the internal cross-frame wire path
     const powerPulseCurve = new THREE.CatmullRomCurve3([
@@ -670,6 +682,23 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       }
     };
 
+    let lastTouchLockMode = !(propsRef.current.freeOrbit || propsRef.current.isFullscreen);
+    renderer.domElement.style.touchAction = lastTouchLockMode ? 'pan-y' : 'none';
+
+    const onCapturePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && !propsRef.current.freeOrbit && !propsRef.current.isFullscreen) {
+        controls.enabled = false;
+      } else {
+        controls.enabled = true;
+      }
+    };
+    const restoreControlsOnPointerEnd = () => {
+      controls.enabled = true;
+    };
+    renderer.domElement.addEventListener('pointerdown', onCapturePointerDown, true);
+    window.addEventListener('pointerup', restoreControlsOnPointerEnd, true);
+    window.addEventListener('pointercancel', restoreControlsOnPointerEnd, true);
+
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
@@ -764,11 +793,17 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       controls.autoRotate = Boolean(spinMode) && !reduceMotion;
       controls.autoRotateSpeed = 1.65;
 
+      const touchLock = !(orbitMode || fsMode);
+      if (touchLock !== lastTouchLockMode) {
+        lastTouchLockMode = touchLock;
+        renderer.domElement.style.touchAction = touchLock ? 'pan-y' : 'none';
+      }
+
       // Unhurried, rate-limited damping for calm, velvety scroll flow & zero wobble
       const targetP = scrollMotion.progress;
-      const pAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 4.4) * dt);
+      const pAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 4.8) * dt);
       let pStep = (targetP - smoothP) * pAlpha;
-      const maxPStep = 0.25 * dt;
+      const maxPStep = 0.34 * dt;
       if (!reduceMotion && Math.abs(pStep) > maxPStep) {
         pStep = Math.sign(pStep) * maxPStep;
       }
@@ -1079,6 +1114,9 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       controls.removeEventListener('start', onControlStart);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      renderer.domElement.removeEventListener('pointerdown', onCapturePointerDown, true);
+      window.removeEventListener('pointerup', restoreControlsOnPointerEnd, true);
+      window.removeEventListener('pointercancel', restoreControlsOnPointerEnd, true);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);

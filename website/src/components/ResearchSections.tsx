@@ -38,6 +38,12 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
   const [senderEmail, setSenderEmail] = useState('');
   const [topic, setTopic] = useState('Prototype Demo & Partnership');
   const [message, setMessage] = useState('');
+  const [inquiryDraft, setInquiryDraft] = useState<{
+    mailtoUrl: string;
+    gmailUrl: string;
+    plainText: string;
+  } | null>(null);
+  const [copiedDraft, setCopiedDraft] = useState(false);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -48,13 +54,11 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             entry.target.classList.add('is-visible');
-          } else if (entry.boundingClientRect.top > window.innerHeight * 0.92) {
-            // Only re-arm reveal when scrolled back well above the element
-            entry.target.classList.remove('is-visible');
+            io.unobserve(entry.target);
           }
         });
       },
-      { threshold: 0.06, rootMargin: '0px 0px -32px 0px' }
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
     );
     blocks.forEach((b) => io.observe(b));
     return () => io.disconnect();
@@ -72,17 +76,36 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
 
   const handleInquirySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const subject = encodeURIComponent(`[Sensory Steps] ${topic}`);
-    const body = encodeURIComponent(
-      `Name: ${senderName || 'Visitor'}\nEmail: ${senderEmail || 'Not provided'}\nTopic: ${topic}\n\nMessage:\n${message || 'Interested in learning more about Sensory Steps.'}`
-    );
-    window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
+    const subjectText = `[Sensory Steps] ${topic}`;
+    const bodyText = `Name: ${senderName || 'Visitor'}\nEmail: ${senderEmail || 'Not provided'}\nTopic: ${topic}\n\nMessage:\n${message || 'Interested in learning more about Sensory Steps.'}`;
+    const subject = encodeURIComponent(subjectText);
+    const body = encodeURIComponent(bodyText);
+    const mailtoUrl = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT_EMAIL)}&su=${subject}&body=${body}`;
+    setInquiryDraft({
+      mailtoUrl,
+      gmailUrl,
+      plainText: `To: ${CONTACT_EMAIL}\nSubject: ${subjectText}\n\n${bodyText}`,
+    });
+    setCopiedDraft(false);
+    window.location.href = mailtoUrl;
+  };
+
+  const handleCopyDraft = async () => {
+    if (!inquiryDraft) return;
+    try {
+      await navigator.clipboard.writeText(inquiryDraft.plainText);
+      setCopiedDraft(true);
+      setTimeout(() => setCopiedDraft(false), 2200);
+    } catch {
+      window.open(inquiryDraft.gmailUrl, '_blank', 'noopener,noreferrer');
+    }
   };
 
   return (
     <div ref={rootRef} className="relative z-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       {/* SECTION 1: Minimal Product Capabilities */}
-      <section id="capabilities" className="mx-auto max-w-6xl px-6 py-20 sm:px-8">
+      <section id="capabilities" className="scroll-mt-14 mx-auto max-w-6xl px-4 py-12 sm:px-8 sm:py-16">
         <div className="reveal-block flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
             <span className="font-mono text-xs font-semibold uppercase tracking-widest text-[var(--brand-blue-text)]">
@@ -209,8 +232,8 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
       </section>
 
       {/* SECTION 2: Minimal Pricing & Affordability Visualization */}
-      <section id="pricing" className="border-t border-[var(--border-subtle)] bg-[var(--bg-page)] py-20">
-        <div className="mx-auto max-w-6xl px-6 sm:px-8">
+      <section id="pricing" className="scroll-mt-14 border-t border-[var(--border-subtle)] bg-[var(--bg-page)] py-12 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-8">
           <div className="reveal-block flex flex-col justify-between gap-4 md:flex-row md:items-end">
             <div>
               <span className="font-mono text-xs font-semibold uppercase tracking-widest text-[var(--text-green)]">
@@ -357,46 +380,55 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
       </section>
 
       {/* SECTION 3: Contact & Prototype Inquiry */}
-      <section id="contact" className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-20">
-        <div className="mx-auto max-w-6xl px-6 sm:px-8">
-          <div className="reveal-block grid gap-8 rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-6 sm:p-10 lg:grid-cols-12">
-            <div className="flex flex-col justify-between space-y-6 lg:col-span-5">
+      <section id="contact" className="scroll-mt-14 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-12 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-8">
+          <div className="reveal-block grid gap-6 rounded-3xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] p-4 sm:gap-8 sm:p-10 lg:grid-cols-12">
+            <div className="flex flex-col justify-between space-y-5 lg:col-span-5">
               <div>
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-widest text-[var(--brand-blue-text)]">
                   <Mail className="h-3.5 w-3.5" />
                   Get in Touch
                 </span>
-                <h2 className="mt-2 font-display text-3xl font-bold text-[var(--text-main)]">
+                <h2 className="mt-2 font-display text-2xl font-bold text-[var(--text-main)] sm:text-3xl">
                   Partner or Request a Prototype Demo
                 </h2>
-                <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">
+                <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-muted)]">
                   Reach out for assistive tech pilots, NGO partnerships, hardware customization, or
                   prototype demonstrations.
                 </p>
               </div>
 
-              <div className="space-y-3 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-5">
+              <div className="space-y-3 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-4 sm:p-5">
                 <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">
                   Official Contact Email
                 </div>
                 <a
                   href={`mailto:${CONTACT_EMAIL}`}
-                  className="block break-all font-display text-lg font-bold text-[var(--brand-blue-text)] hover:underline"
+                  className="block break-all font-display text-base font-bold text-[var(--brand-blue-text)] hover:underline sm:text-lg"
                 >
                   {CONTACT_EMAIL}
                 </a>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <a
                     href={`mailto:${CONTACT_EMAIL}`}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--brand-blue-hover)]"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-blue)] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--brand-blue-hover)]"
                   >
                     <Mail className="h-3.5 w-3.5" />
-                    Email Directly
+                    Email App
+                  </a>
+                  <a
+                    href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT_EMAIL)}&su=${encodeURIComponent('[Sensory Steps] Inquiry')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)] hover:text-[var(--brand-blue-text)]"
+                  >
+                    Gmail Web
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
                   <button
                     type="button"
                     onClick={handleCopyEmail}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-4 py-1.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)]"
                   >
                     {copied ? (
                       <>
@@ -406,7 +438,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                     ) : (
                       <>
                         <Copy className="h-3.5 w-3.5" />
-                        Copy Email
+                        Copy
                       </>
                     )}
                   </button>
@@ -414,12 +446,12 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
               </div>
             </div>
 
-            {/* Static-hosting compatible Mailto Inquiry Form */}
+            {/* Static-hosting compatible Inquiry Form with Gmail Web & Clipboard fallbacks */}
             <form
               onSubmit={handleInquirySubmit}
-              className="space-y-4 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-6 lg:col-span-7"
+              className="space-y-4 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-4 sm:p-6 lg:col-span-7"
             >
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label
                     htmlFor="contact-name"
@@ -471,7 +503,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                 >
                   <option value="Prototype Demo & Partnership">Prototype Demo & Partnership</option>
                   <option value="NGO / Accessibility Trial">NGO / Accessibility Trial</option>
-                  <option value="Investment & Scaling">Investment & Manufacturing</option>
+                  <option value="Investment & Manufacturing">Investment & Manufacturing</option>
                   <option value="Technical & Research Inquiry">Technical & Research Inquiry</option>
                 </select>
               </div>
@@ -499,8 +531,44 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--brand-blue)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[var(--brand-blue-hover)] sm:w-auto"
               >
                 <Send className="h-4 w-4" />
-                Send Message to {CONTACT_EMAIL}
+                Send Message
               </button>
+
+              {inquiryDraft && (
+                <div className="space-y-2 rounded-xl border border-[var(--border-accent)] bg-[var(--bg-accent-soft)] p-3 text-xs text-[var(--text-main)]">
+                  <div className="font-semibold text-[var(--brand-blue-text)]">
+                    Message prepared for {CONTACT_EMAIL}. If your mail app did not open:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={inquiryDraft.gmailUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue)] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[var(--brand-blue-hover)]"
+                    >
+                      Open Gmail Web
+                      <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={handleCopyDraft}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-main)] transition hover:border-[var(--brand-blue)]"
+                    >
+                      {copiedDraft ? (
+                        <>
+                          <Check className="h-3 w-3 text-[var(--text-green)]" />
+                          Draft Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy Message
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           </div>
         </div>
@@ -508,7 +576,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
 
       {/* Clean Hosting-Ready Footer */}
       <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-page)] py-8 text-xs text-[var(--text-subtle)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 sm:px-8">
           <div className="flex items-center gap-3">
             <SensoryLogo className="h-8 w-8 shrink-0" />
             <div>

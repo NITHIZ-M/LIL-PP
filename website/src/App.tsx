@@ -6,13 +6,25 @@ const ResearchModal = lazy(() =>
   import('./components/ResearchModal').then((m) => ({ default: m.ResearchModal }))
 );
 
+const THEME_STORAGE_KEY = 'sensory-steps-theme';
+
+function readStoredTheme(): ThemePreference {
+  try {
+    const val = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (val === 'light' || val === 'dark' || val === 'system') return val;
+  } catch {
+    // Ignore storage access restrictions (e.g. private browsing)
+  }
+  return 'system';
+}
+
 export function App() {
   const [jumpRequest, setJumpRequest] = useState<{
     componentId: string;
     nonce: number;
   } | null>(null);
   const [researchOpen, setResearchOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemePreference>('system');
+  const [theme, setTheme] = useState<ThemePreference>(readStoredTheme);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -20,6 +32,11 @@ export function App() {
       root.removeAttribute('data-theme');
     } else {
       root.setAttribute('data-theme', theme);
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage quota or private-mode restrictions
     }
   }, [theme]);
 

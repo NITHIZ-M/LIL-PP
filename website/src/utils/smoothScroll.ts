@@ -162,11 +162,11 @@ export function createSmoothScrollController(options: {
       return;
     }
 
-    // Exponentially damped smooth wheel glide with slower, weighted speed cap
+    // Exponentially damped smooth wheel glide with responsive speed cap
     const diff = targetY - currentY;
-    const alpha = 1 - Math.exp(-5.6 * dt);
+    const alpha = 1 - Math.exp(-6.0 * dt);
     let step = diff * alpha;
-    const maxWheelStep = 640 * dt;
+    const maxWheelStep = 760 * dt;
     if (Math.abs(step) > maxWheelStep) {
       step = Math.sign(step) * maxWheelStep;
     }
