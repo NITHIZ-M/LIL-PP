@@ -113,6 +113,7 @@
   html {
     scroll-behavior: smooth;
     scroll-padding-top: 24px;
+    overflow-x: clip;
   }
 
   :focus-visible {
@@ -124,7 +125,7 @@
     font-family: var(--font-sans);
     background-color: var(--bg-page);
     color: var(--text-main);
-    overflow-x: hidden;
+    overflow-x: clip;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.25s ease, color 0.25s ease;

@@ -303,9 +303,19 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
 
     const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 40);
 
+    const getAspectCameraScale = (aspect: number, isFull: boolean) => {
+      const portraitPullback =
+        aspect < 1.15 ? THREE.MathUtils.clamp(1.18 / Math.max(0.42, aspect), 1.0, 2.35) : 1.0;
+      const fsZoom = isFull && aspect >= 0.95 ? 0.9 : 1.0;
+      return portraitPullback * fsZoom;
+    };
+
+    const initialAspect = width / Math.max(1, height);
+    const initialAspectScale = getAspectCameraScale(initialAspect, propsRef.current.isFullscreen);
+
     let curAzimuth = 0.62;
     let curElevation = 0.24;
-    let curRadius = 3.45;
+    let curRadius = 3.25 * initialAspectScale;
     const currentTarget = new THREE.Vector3(0, 0.02, 0.05);
 
     const applySphericalCamera = (az: number, el: number, rad: number, target: THREE.Vector3) => {
@@ -411,7 +421,11 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     controls.enableZoom = false;
     controls.enablePan = false;
     controls.minDistance = 1.25;
-    controls.maxDistance = 6.5;
+    controls.maxDistance = 8.5;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_ROTATE,
+    };
     controls.target.copy(currentTarget);
 
     // The moment the user grabs & spins the 3D glasses, yield auto-camera so full 360° rotation never snaps back!
@@ -913,8 +927,9 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
           part.pinScale += (targetPinScale - part.pinScale) * smoothAlpha;
 
           if (part.pinOpacity > 0.02) {
-            const px = (tmpVec.x * 0.5 + 0.5) * w;
-            const py = (-tmpVec.y * 0.5 + 0.5) * h;
+            const padX = w < 520 ? 34 : 56;
+            const px = THREE.MathUtils.clamp((tmpVec.x * 0.5 + 0.5) * w, padX, Math.max(padX, w - padX));
+            const py = THREE.MathUtils.clamp((-tmpVec.y * 0.5 + 0.5) * h, 26, Math.max(26, h - 26));
             pinEl.style.opacity = part.pinOpacity.toFixed(3);
             pinEl.style.pointerEvents = showPin ? 'auto' : 'none';
             pinEl.style.transform = `translate3d(${px}px, ${py}px, 0) translate(-50%, -50%) scale(${part.pinScale.toFixed(
@@ -1022,10 +1037,8 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
           spinAzOffset = 0;
         }
 
-        // Slightly tighter cinema framing in Full Screen studio
-        if (fsMode) {
-          targetRad *= 0.90;
-        }
+        // Cinema framing on desktop Full Screen and proportional pull-back on portrait/mobile viewports
+        targetRad *= getAspectCameraScale(w / Math.max(1, h), fsMode);
 
         const camAlpha = 1 - Math.exp(-(reduceMotion ? 30 : 4.0) * dt);
         const unwrappedAz = unwrapAngleNear(curAzimuth, targetAz);

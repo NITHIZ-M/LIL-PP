@@ -326,7 +326,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                 <h3 className="font-display text-lg font-bold text-[var(--text-main)]">
                   Quick Comparison
                 </h3>
-                <div className="mt-3 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+                <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
                   <table className="w-full text-left text-[11px]">
                     <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] font-mono uppercase text-[var(--text-subtle)]">
                       <tr>
