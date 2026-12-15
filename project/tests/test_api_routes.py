@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from starlette.requests import Request
 
-from api.index import app as vercel_app
 from app.api.dependencies import get_vision_system
 from app.api.routes import page_routes, speech_routes, system_routes, vision_routes
 from app.core.security import (
@@ -17,8 +16,8 @@ from app.core.security import (
     SlidingWindowRateLimiter,
     extract_client_ip,
 )
-from app.core.settings import APP_DIR, Settings, VisionMode
-from app.main import create_app
+from app.core.settings import APP_DIR, BASE_DIR, Settings, VisionMode
+from app.main import app as default_app, create_app
 from app.schemas.speech_schemas import SpeakRequest
 from app.schemas.system_schemas import ModeChangeRequest
 from app.schemas.vision_schemas import ImageProcessRequest, OCRProcessRequest
@@ -77,8 +76,11 @@ class APIRouteTests(unittest.TestCase):
             vision_system=self.system,
         )
 
-    def test_vercel_entrypoint_and_routes_exist(self) -> None:
-        self.assertEqual(vercel_app.title, "Sensory Steps")
+    def test_vercel_config_and_routes_exist(self) -> None:
+        self.assertEqual(default_app.title, "Sensory Steps")
+        vercel_cfg = json.loads((BASE_DIR / "vercel.json").read_text(encoding="utf-8"))
+        self.assertNotIn("rewrites", vercel_cfg)
+        self.assertIn("app/main.py", vercel_cfg.get("functions", {}))
 
         route_paths = {route.path for route in self.app.routes}
         expected_paths = {

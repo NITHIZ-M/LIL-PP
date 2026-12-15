@@ -6,8 +6,6 @@ FastAPI web application providing real-time camera, voice, OCR, and AI scene-ana
 
 ```text
 project/
-├── api/
-│   └── index.py                      # Vercel Serverless ASGI entrypoint
 ├── app/
 │   ├── api/
 │   │   ├── dependencies.py           # Lazy app-state provider & bounded concurrency runner
@@ -75,7 +73,7 @@ project/
 
 1. Push the repository (or deploy directly with Vercel CLI: `vercel --prod`).
 2. In Vercel Project Settings → **Environment Variables**, add `GEMINI_API_KEY` (and optional rate/concurrency overrides from `.env.example`).
-3. Vercel detects [vercel.json](vercel.json) and [api/index.py](api/index.py) automatically (`VERCEL=1` disables local camera/microphone probing for fast serverless cold starts, while browser webcam, image upload, quick demos, Gemini Vision, and TTS work directly).
+3. Vercel detects **FastAPI** in [app/main.py](app/main.py) and [vercel.json](vercel.json) automatically (`VERCEL=1` disables local camera/microphone probing for fast serverless cold starts, while browser webcam, image upload, quick demos, Gemini Vision, and TTS work directly).
 
 ## Testing
 
