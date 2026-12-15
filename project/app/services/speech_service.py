@@ -2,11 +2,16 @@
 
 import base64
 from io import BytesIO
+from typing import Any
 
 from gtts import gTTS
-import speech_recognition as sr
 
 from app.core.logging import get_logger
+
+try:
+    import speech_recognition as sr
+except ImportError:  # Optional on serverless environments without microphone support
+    sr = None
 
 logger = get_logger(__name__)
 
@@ -14,14 +19,19 @@ logger = get_logger(__name__)
 class SpeechService:
     """Handles microphone voice commands and text-to-speech synthesis."""
 
-    def __init__(self) -> None:
-        self.recognizer: sr.Recognizer | None = None
-        self.microphone: sr.Microphone | None = None
+    def __init__(self, enable_microphone: bool = True) -> None:
+        self.recognizer: Any = None
+        self.microphone: Any = None
         self.microphone_available = False
-        self.setup_speech_recognition()
+        if enable_microphone and sr is not None:
+            self.setup_speech_recognition()
 
     def setup_speech_recognition(self) -> None:
         """Initialize the microphone and ambient noise calibration."""
+        if sr is None:
+            self.microphone_available = False
+            return
+
         try:
             self.recognizer = sr.Recognizer()
             self.microphone = sr.Microphone()
@@ -35,7 +45,12 @@ class SpeechService:
 
     def listen_for_command(self, timeout: int = 5, phrase_time_limit: int = 5) -> str | None:
         """Listen for a spoken command and return it in lowercase, or `None`."""
-        if not self.microphone_available or self.recognizer is None or self.microphone is None:
+        if (
+            sr is None
+            or not self.microphone_available
+            or self.recognizer is None
+            or self.microphone is None
+        ):
             return None
 
         try:

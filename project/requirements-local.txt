@@ -1,0 +1,4 @@
+# Local runtime dependencies including server-side microphone support
+-r requirements.txt
+SpeechRecognition==3.10.0
+PyAudio==0.2.14

@@ -176,6 +176,12 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
     }
   };
 
+  const handleBoundedSliderChange = (rawPct: string) => {
+    const num = Number(rawPct);
+    const clamped = Number.isFinite(num) ? Math.max(0, Math.min(1, num / 100)) : 0;
+    setManualExplode(clamped);
+  };
+
   const scrollToChapter = useCallback((targetChapter: number) => {
     const el = trackRef.current;
     if (!el) return;
@@ -1269,7 +1275,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                         min={0}
                         max={100}
                         defaultValue={0}
-                        onChange={(e) => setManualExplode(Number(e.target.value) / 100)}
+                        onChange={(e) => handleBoundedSliderChange(e.target.value)}
                         aria-label="Full screen disassembly slider"
                         className="h-1.5 w-16 cursor-pointer accent-[#0866FF] sm:w-32"
                       />
@@ -1445,7 +1451,7 @@ export const ScrollShowcase: React.FC<ScrollShowcaseProps> = ({
                 min={0}
                 max={100}
                 defaultValue={0}
-                onChange={(e) => setManualExplode(Number(e.target.value) / 100)}
+                onChange={(e) => handleBoundedSliderChange(e.target.value)}
                 aria-label="Manual disassembly slider"
                 className="h-1.5 w-14 cursor-pointer accent-[#0866FF] sm:w-28"
               />

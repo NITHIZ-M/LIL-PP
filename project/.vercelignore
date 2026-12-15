@@ -1,0 +1,14 @@
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+.env
+.git/
+.vscode/
+.idea/
+run.py
+start.bat
+*.log

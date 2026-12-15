@@ -5,14 +5,14 @@ jinja2==3.1.2
 python-multipart==0.0.6
 python-dotenv==1.2.4
 
-# Computer vision & OCR
-opencv-python==4.8.1.78
-numpy==1.24.3
-Pillow==10.0.1
+# Computer vision & OCR (headless build avoids libGL dependency on Vercel/Linux)
+opencv-python-headless>=4.9.0.80,<4.11
+numpy>=1.26.0,<2.0; python_version >= "3.12"
+numpy>=1.24.3,<2.0; python_version < "3.12"
+Pillow>=10.2.0; python_version >= "3.12"
+Pillow>=10.0.1; python_version < "3.12"
 pytesseract==0.3.10
 
-# AI & speech
-google-generativeai==0.3.2
-SpeechRecognition==3.10.0
-PyAudio==0.2.14
+# AI & text-to-speech
+google-generativeai>=0.3.2,<0.9
 gTTS==2.3.2

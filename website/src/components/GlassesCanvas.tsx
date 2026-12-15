@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { HARDWARE_COMPONENTS } from '../data/projectData';
 import type { ScrollMotionState } from '../utils/smoothScroll';
+import { RUNTIME_LIMITS, isSafeLocalAssetPath } from '../utils/security';
 
 export type ActivePipelineMode = 'idle' | 'power' | 'ocr' | 'detect' | 'translate';
 
@@ -345,7 +346,12 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
       alpha: true,
       powerPreference: isConstrainedMobile ? 'default' : 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isConstrainedMobile ? 1.2 : 1.5));
+    renderer.setPixelRatio(
+      Math.min(
+        window.devicePixelRatio,
+        isConstrainedMobile ? RUNTIME_LIMITS.maxDprMobile : RUNTIME_LIMITS.maxDprDesktop
+      )
+    );
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.16;
@@ -519,10 +525,15 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const loader = new GLTFLoader();
+    const modelUrl = '/models/sensory-steps-glasses.glb?v=6';
     const loadModel = () => {
       if (disposed) return;
+      if (!isSafeLocalAssetPath(modelUrl)) {
+        setLoadStatus('error');
+        return;
+      }
       loader.load(
-        '/models/sensory-steps-glasses.glb?v=6',
+        modelUrl,
         (gltf) => {
           if (disposed) return;
           const loadedRoot = gltf.scene;
@@ -635,7 +646,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         undefined,
         (err) => {
           if (disposed) return;
-          if (retryCount < 2) {
+          if (retryCount < RUNTIME_LIMITS.maxModelRetries) {
             retryCount += 1;
             retryTimer = window.setTimeout(loadModel, 450 * retryCount);
             return;
@@ -776,7 +787,7 @@ export const GlassesCanvas: React.FC<GlassesCanvasProps> = ({
         return;
       }
 
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const dt = Math.min(clock.getDelta(), RUNTIME_LIMITS.maxFrameDeltaSec);
       const elapsed = clock.getElapsedTime();
       const {
         activeIndex: actIdx,

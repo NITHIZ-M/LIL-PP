@@ -1,8 +1,9 @@
-"""System status, mode switching, and shutdown API routes."""
+"""System status, health check, mode switching, and shutdown API routes."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.dependencies import get_vision_system, run_sync
+from app.core.settings import get_settings
 from app.schemas.system_schemas import (
     ModeChangeRequest,
     ModeChangeResponse,
@@ -13,6 +14,12 @@ from app.schemas.system_schemas import (
 from app.services.vision_system import VisionSystem
 
 router = APIRouter()
+
+
+@router.get("/health")
+async def health() -> dict[str, str]:
+    """Lightweight liveness probe for serverless and load-balancer checks."""
+    return {"status": "ok"}
 
 
 @router.get("/status", response_model=StatusResponse)
@@ -40,8 +47,13 @@ async def change_mode(
 
 @router.post("/shutdown", response_model=ShutdownResponse)
 async def shutdown(
+    request: Request,
     vision_system: VisionSystem = Depends(get_vision_system),
 ) -> ShutdownResponse:
-    """Release hardware resources held by the vision system."""
+    """Release hardware resources when remote shutdown is explicitly enabled."""
+    settings = getattr(request.app.state, "settings", None) or get_settings()
+    if not settings.allow_remote_shutdown:
+        raise HTTPException(status_code=403, detail="Remote shutdown is disabled.")
+
     vision_system.shutdown()
     return ShutdownResponse(status="success")

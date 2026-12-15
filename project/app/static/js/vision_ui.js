@@ -123,6 +123,9 @@ async function requestJSON(url, body = null) {
     }
 
     if (!response.ok) {
+      if ((response.status === 429 || response.status === 503) && state.autoScanId) {
+        toggleAutoScan();
+      }
       const detail = payload?.error || payload?.detail || `HTTP ${response.status}`;
       throw new Error(typeof detail === 'string' ? detail : `HTTP ${response.status}`);
     }

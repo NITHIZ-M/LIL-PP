@@ -2,7 +2,7 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,7 +24,11 @@ def create_app(
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
     setup_logging(resolved_settings.debug)
-    configure_concurrency_guard(resolved_settings.max_concurrent_tasks)
+    configure_concurrency_guard(
+        max_concurrent=resolved_settings.max_concurrent_tasks,
+        acquire_timeout=resolved_settings.queue_acquire_timeout_seconds,
+        task_timeout=resolved_settings.task_timeout_seconds,
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -35,11 +39,21 @@ def create_app(
         finally:
             system.shutdown()
 
+    docs_url = "/docs" if resolved_settings.expose_api_docs else None
+    redoc_url = "/redoc" if resolved_settings.expose_api_docs else None
+    openapi_url = "/openapi.json" if resolved_settings.expose_api_docs else None
+
     application = FastAPI(
         title=resolved_settings.app_name,
         debug=resolved_settings.debug,
+        docs_url=docs_url,
+        redoc_url=redoc_url,
+        openapi_url=openapi_url,
         lifespan=lifespan,
     )
+    application.state.settings = resolved_settings
+    if vision_system is not None:
+        application.state.vision_system = vision_system
 
     allow_credentials = resolved_settings.cors_origins != ["*"]
     application.add_middleware(
@@ -54,7 +68,28 @@ def create_app(
         max_requests=resolved_settings.rate_limit_requests,
         window_seconds=resolved_settings.rate_limit_window_seconds,
     )
-    application.add_middleware(SecurityAndRateLimitMiddleware, rate_limiter=rate_limiter)
+    heavy_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.heavy_rate_limit_requests,
+        window_seconds=resolved_settings.heavy_rate_limit_window_seconds,
+    )
+    daily_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.daily_usage_limit,
+        window_seconds=86400,
+    )
+    application.add_middleware(
+        SecurityAndRateLimitMiddleware,
+        rate_limiter=rate_limiter,
+        heavy_limiter=heavy_limiter,
+        daily_limiter=daily_limiter,
+        trust_proxy=resolved_settings.trust_proxy,
+    )
+
+    @application.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"status": "error", "error": str(exc.detail)},
+        )
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

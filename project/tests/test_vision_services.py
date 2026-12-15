@@ -1,6 +1,7 @@
-"""Unit tests for core settings and vision service modules."""
+"""Unit tests for core settings, security primitives, and vision services."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 import cv2
@@ -11,6 +12,7 @@ from app.core.security import SlidingWindowRateLimiter
 from app.core.settings import Settings, VisionMode
 from app.services.gemini_vision_service import strip_markdown_fences
 from app.services.obstacle_detector import ObstacleDetector
+from app.services.speech_service import SpeechService
 from app.services.vision_system import VisionSystem
 
 
@@ -78,6 +80,14 @@ class VisionServiceTests(unittest.TestCase):
         self.assertEqual(frame_from_url.shape, (240, 320, 3))
         self.assertEqual(frame_from_raw.shape, (240, 320, 3))
 
+    def test_decode_rejects_disallowed_data_url_and_oversized_image(self) -> None:
+        with self.assertRaises(ValueError):
+            VisionSystem.decode_base64_image("data:text/html;base64,PHNjcmlwdD4=")
+
+        oversized = base64.b64encode(b"0" * (MAX_IMAGE_BYTES + 1)).decode("ascii")
+        with self.assertRaises(ValueError):
+            VisionSystem.decode_base64_image(oversized)
+
     def test_process_command_updates_mode(self) -> None:
         system = VisionSystem(
             settings=Settings(),
@@ -114,19 +124,44 @@ class VisionServiceTests(unittest.TestCase):
         self.assertEqual(ocr_res["result"], "EXIT")
         self.assertEqual(ocr_res["text"], "EXIT")
 
-    def test_decode_rejects_oversized_image(self) -> None:
-        oversized = base64.b64encode(b"0" * (MAX_IMAGE_BYTES + 1)).decode("ascii")
-        with self.assertRaises(ValueError):
-            VisionSystem.decode_base64_image(oversized)
-
-    def test_rate_limiter_enforces_window(self) -> None:
-        limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=10)
-        self.assertEqual(limiter.allow("127.0.0.1", now=1.0), (True, 0))
-        self.assertEqual(limiter.allow("127.0.0.1", now=2.0), (True, 0))
-        allowed, retry_after = limiter.allow("127.0.0.1", now=3.0)
+    def test_rate_limiter_enforces_window_and_client_cap(self) -> None:
+        limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=10, max_clients=100)
+        self.assertEqual(limiter.allow("127.0.0.1", now=1.0), (True, 1, 0))
+        self.assertEqual(limiter.allow("127.0.0.1", now=2.0), (True, 0, 0))
+        allowed, remaining, retry_after = limiter.allow("127.0.0.1", now=3.0)
         self.assertFalse(allowed)
+        self.assertEqual(remaining, 0)
         self.assertGreaterEqual(retry_after, 1)
-        self.assertEqual(limiter.allow("127.0.0.1", now=12.0), (True, 0))
+        self.assertEqual(limiter.allow("127.0.0.1", now=12.0), (True, 1, 0))
+
+    def test_concurrent_vision_system_thread_safety(self) -> None:
+        system = VisionSystem(
+            settings=Settings(),
+            speech=FakeSpeechService(),
+            gemini=FakeGeminiVisionService(response=[{"label": "Door"}]),
+            ocr=FakeOCRService(text="OPEN"),
+            init_camera=False,
+        )
+        img = make_test_image_data_url(with_rectangle=True)
+        modes = [VisionMode.NAVIGATION, VisionMode.OBJECT, VisionMode.OCR]
+
+        def worker(idx: int) -> str:
+            mode = modes[idx % len(modes)]
+            system.set_mode(mode)
+            _ = system.get_status()
+            res = system.process_image(img, mode)
+            return res["status"]
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(worker, range(18)))
+
+        self.assertTrue(all(status == "success" for status in results))
+
+    def test_speech_service_without_microphone_still_initializes(self) -> None:
+        svc = SpeechService(enable_microphone=False)
+        self.assertFalse(svc.microphone_available)
+        self.assertIsNone(svc.listen_for_command())
+        self.assertIsNone(svc.text_to_speech("   "))
 
 
 if __name__ == "__main__":

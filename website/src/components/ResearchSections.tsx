@@ -20,13 +20,18 @@ import {
 } from '../data/projectData';
 import { ComponentIcon } from './ComponentIcon';
 import { SensoryLogo } from './SensoryLogo';
+import {
+  CONTACT_EMAIL,
+  INQUIRY_TOPICS,
+  INPUT_LIMITS,
+  buildSafeInquiryDraft,
+  openSafeHttpsUrl,
+} from '../utils/security';
 
 interface ResearchSectionsProps {
   onInspectComponent: (componentId: string) => void;
   onOpenResearch: () => void;
 }
-
-const CONTACT_EMAIL = 'sensorysteps01@gmail.com';
 
 export const ResearchSections: React.FC<ResearchSectionsProps> = ({
   onInspectComponent,
@@ -36,8 +41,10 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
   const [copied, setCopied] = useState(false);
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
-  const [topic, setTopic] = useState('Prototype Demo & Partnership');
+  const [topic, setTopic] = useState<string>(INQUIRY_TOPICS[0]);
   const [message, setMessage] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [inquiryError, setInquiryError] = useState<string | null>(null);
   const [inquiryDraft, setInquiryDraft] = useState<{
     mailtoUrl: string;
     gmailUrl: string;
@@ -76,19 +83,27 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
 
   const handleInquirySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const subjectText = `[Sensory Steps] ${topic}`;
-    const bodyText = `Name: ${senderName || 'Visitor'}\nEmail: ${senderEmail || 'Not provided'}\nTopic: ${topic}\n\nMessage:\n${message || 'Interested in learning more about Sensory Steps.'}`;
-    const subject = encodeURIComponent(subjectText);
-    const body = encodeURIComponent(bodyText);
-    const mailtoUrl = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(CONTACT_EMAIL)}&su=${subject}&body=${body}`;
+    const res = buildSafeInquiryDraft({
+      name: senderName,
+      email: senderEmail,
+      topic,
+      message,
+      honeypot,
+    });
+    if (!res.ok) {
+      if (!res.silentBotDrop) {
+        setInquiryError(res.error);
+      }
+      return;
+    }
+    setInquiryError(null);
     setInquiryDraft({
-      mailtoUrl,
-      gmailUrl,
-      plainText: `To: ${CONTACT_EMAIL}\nSubject: ${subjectText}\n\n${bodyText}`,
+      mailtoUrl: res.mailtoUrl,
+      gmailUrl: res.gmailUrl,
+      plainText: res.plainText,
     });
     setCopiedDraft(false);
-    window.location.href = mailtoUrl;
+    window.location.href = res.mailtoUrl;
   };
 
   const handleCopyDraft = async () => {
@@ -98,7 +113,7 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
       setCopiedDraft(true);
       setTimeout(() => setCopiedDraft(false), 2200);
     } catch {
-      window.open(inquiryDraft.gmailUrl, '_blank', 'noopener,noreferrer');
+      openSafeHttpsUrl(inquiryDraft.gmailUrl);
     }
   };
 
@@ -446,11 +461,23 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
               </div>
             </div>
 
-            {/* Static-hosting compatible Inquiry Form with Gmail Web & Clipboard fallbacks */}
+            {/* Static-hosting compatible Inquiry Form with sanitization, rate limit, and Gmail fallbacks */}
             <form
               onSubmit={handleInquirySubmit}
               className="space-y-4 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-surface)] p-4 sm:p-6 lg:col-span-7"
             >
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="contact-org-url">Organization Website</label>
+                <input
+                  id="contact-org-url"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
+
               <div className="grid gap-3.5 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <label
@@ -463,8 +490,13 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                     id="contact-name"
                     type="text"
                     required
+                    minLength={INPUT_LIMITS.nameMin}
+                    maxLength={INPUT_LIMITS.nameMax}
                     value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
+                    onChange={(e) => {
+                      setSenderName(e.target.value);
+                      if (inquiryError) setInquiryError(null);
+                    }}
                     placeholder="e.g. Priya Sharma"
                     className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)] focus:ring-2 focus:ring-[#0866FF]/15"
                   />
@@ -480,8 +512,12 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                     id="contact-email"
                     type="email"
                     required
+                    maxLength={INPUT_LIMITS.emailMax}
                     value={senderEmail}
-                    onChange={(e) => setSenderEmail(e.target.value)}
+                    onChange={(e) => {
+                      setSenderEmail(e.target.value);
+                      if (inquiryError) setInquiryError(null);
+                    }}
                     placeholder="you@organization.org"
                     className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)] focus:ring-2 focus:ring-[#0866FF]/15"
                   />
@@ -501,30 +537,50 @@ export const ResearchSections: React.FC<ResearchSectionsProps> = ({
                   onChange={(e) => setTopic(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)]"
                 >
-                  <option value="Prototype Demo & Partnership">Prototype Demo & Partnership</option>
-                  <option value="NGO / Accessibility Trial">NGO / Accessibility Trial</option>
-                  <option value="Investment & Manufacturing">Investment & Manufacturing</option>
-                  <option value="Technical & Research Inquiry">Technical & Research Inquiry</option>
+                  {INQUIRY_TOPICS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label
-                  htmlFor="contact-msg"
-                  className="block font-mono text-[11px] font-semibold uppercase text-[var(--text-subtle)]"
-                >
-                  Message
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="contact-msg"
+                    className="block font-mono text-[11px] font-semibold uppercase text-[var(--text-subtle)]"
+                  >
+                    Message
+                  </label>
+                  <span className="font-mono text-[10px] text-[var(--text-subtle)]">
+                    {message.length}/{INPUT_LIMITS.messageMax}
+                  </span>
+                </div>
                 <textarea
                   id="contact-msg"
                   rows={3}
                   required
+                  minLength={INPUT_LIMITS.messageMin}
+                  maxLength={INPUT_LIMITS.messageMax}
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => {
+                    setMessage(e.target.value);
+                    if (inquiryError) setInquiryError(null);
+                  }}
                   placeholder="Tell us about your demo request or collaboration idea..."
                   className="mt-1.5 w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-surface-alt)] px-3.5 py-2.5 text-sm text-[var(--text-main)] outline-none transition focus:border-[var(--brand-blue)]"
                 />
               </div>
+
+              {inquiryError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-400/50 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-500"
+                >
+                  {inquiryError}
+                </div>
+              )}
 
               <button
                 type="submit"

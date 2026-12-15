@@ -1,12 +1,17 @@
 """Vision Assistance System orchestration facade."""
 
 import base64
+import threading
 from typing import Any
 
 import cv2
 import numpy as np
 
-from app.core.constants import MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION
+from app.core.constants import (
+    ALLOWED_DATA_URL_PREFIXES,
+    MAX_IMAGE_BYTES,
+    MAX_IMAGE_DIMENSION,
+)
 from app.core.logging import get_logger
 from app.core.settings import Settings, VisionMode, get_settings
 from app.services.gemini_vision_service import GeminiVisionService
@@ -26,7 +31,7 @@ _COMMAND_MODE_KEYWORDS: tuple[tuple[str, VisionMode], ...] = (
 
 
 class VisionSystem:
-    """Coordinates camera state, vision analyzers, OCR, and speech feedback."""
+    """Thread-safe coordinator for camera state, vision analyzers, OCR, and speech feedback."""
 
     def __init__(
         self,
@@ -35,40 +40,45 @@ class VisionSystem:
         gemini: GeminiVisionService | None = None,
         ocr: OCRService | None = None,
         obstacle_detector: ObstacleDetector | None = None,
-        init_camera: bool = True,
+        init_camera: bool | None = None,
     ) -> None:
         self.settings = settings or get_settings()
+        self._lock = threading.RLock()
         self.running = True
         self.current_mode = VisionMode.NAVIGATION
         self.detailed_feedback = True
 
-        self.speech = speech or SpeechService()
+        enable_mic = not self.settings.is_vercel
+        should_init_camera = (not self.settings.is_vercel) if init_camera is None else init_camera
+
+        self.speech = speech or SpeechService(enable_microphone=enable_mic)
         self.gemini = gemini or GeminiVisionService(self.settings)
         self.ocr = ocr or OCRService(self.settings)
         self.obstacle_detector = obstacle_detector or ObstacleDetector()
 
         self.cap: cv2.VideoCapture | None = None
         self.camera_available = False
-        if init_camera:
+        if should_init_camera:
             self.setup_camera()
 
     def setup_camera(self, max_indices: int = 3) -> None:
         """Probe available OpenCV video capture devices."""
-        self.cap = None
-        self.camera_available = False
+        with self._lock:
+            self.cap = None
+            self.camera_available = False
 
-        for index in range(max_indices):
-            cap = cv2.VideoCapture(index)
-            if cap.isOpened():
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                self.cap = cap
-                self.camera_available = True
-                logger.info("Initialized OpenCV camera at index %d.", index)
-                return
-            cap.release()
+            for index in range(max_indices):
+                cap = cv2.VideoCapture(index)
+                if cap.isOpened():
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    self.cap = cap
+                    self.camera_available = True
+                    logger.info("Initialized OpenCV camera at index %d.", index)
+                    return
+                cap.release()
 
-        logger.info("No local OpenCV camera detected; client webcam capture remains available.")
+            logger.info("No local OpenCV camera detected; client webcam capture remains available.")
 
     @staticmethod
     def decode_base64_image(image_data: str) -> np.ndarray:
@@ -76,7 +86,15 @@ class VisionSystem:
         if not image_data or not isinstance(image_data, str):
             raise ValueError("Image payload is empty.")
 
-        encoded = image_data.split(",", 1)[1] if "," in image_data else image_data
+        trimmed = image_data.strip()
+        if trimmed.lower().startswith("data:"):
+            lowered = trimmed.lower()
+            if not any(lowered.startswith(prefix) for prefix in ALLOWED_DATA_URL_PREFIXES):
+                raise ValueError("Unsupported image data URL format.")
+            encoded = trimmed.split(",", 1)[1]
+        else:
+            encoded = trimmed
+
         image_bytes = base64.b64decode(encoded.strip(), validate=True)
         if not image_bytes:
             raise ValueError("Image payload is empty.")
@@ -179,7 +197,8 @@ class VisionSystem:
         normalized = command.lower()
         for keyword, target_mode in _COMMAND_MODE_KEYWORDS:
             if keyword in normalized:
-                self.current_mode = target_mode
+                with self._lock:
+                    self.current_mode = target_mode
                 return True
 
         return False
@@ -187,24 +206,27 @@ class VisionSystem:
     def set_mode(self, mode: VisionMode | str) -> VisionMode:
         """Validate and activate a new operating mode."""
         resolved = mode if isinstance(mode, VisionMode) else VisionMode(mode)
-        self.current_mode = resolved
+        with self._lock:
+            self.current_mode = resolved
         return resolved
 
     def get_status(self) -> dict[str, Any]:
-        """Return a snapshot of runtime status and service availability."""
-        return {
-            "running": self.running,
-            "current_mode": self.current_mode,
-            "camera_available": self.camera_available,
-            "microphone_available": self.speech.microphone_available,
-            "gemini_available": self.gemini.available,
-            "ocr_available": self.ocr.available,
-        }
+        """Return a thread-safe snapshot of runtime status and service availability."""
+        with self._lock:
+            return {
+                "running": self.running,
+                "current_mode": self.current_mode,
+                "camera_available": self.camera_available,
+                "microphone_available": self.speech.microphone_available,
+                "gemini_available": self.gemini.available,
+                "ocr_available": self.ocr.available,
+            }
 
     def shutdown(self) -> None:
         """Release camera and mark the system as stopped."""
-        self.running = False
-        if self.cap is not None:
-            self.cap.release()
-            self.cap = None
-        self.camera_available = False
+        with self._lock:
+            self.running = False
+            if self.cap is not None:
+                self.cap.release()
+                self.cap = None
+            self.camera_available = False

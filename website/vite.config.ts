@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    sourcemap: false,
     chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {

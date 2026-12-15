@@ -28,7 +28,15 @@ MIN_OBSTACLE_AREA = 500
 REFERENCE_OBJECT_WIDTH_CM = 50
 
 # Safety & payload limits
+MAX_REQUEST_BYTES = 8 * 1024 * 1024  # 8 MiB HTTP body limit
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MiB decoded limit
 MAX_BASE64_CHARS = 7_000_000
 MAX_IMAGE_DIMENSION = 4096
 MAX_SPEAK_TEXT_LENGTH = 1000
+ALLOWED_DATA_URL_PREFIXES: tuple[str, ...] = (
+    "data:image/jpeg;base64,",
+    "data:image/jpg;base64,",
+    "data:image/png;base64,",
+    "data:image/webp;base64,",
+    "data:image/bmp;base64,",
+)
